@@ -1,5 +1,6 @@
 import path from 'node:path';
-import { parseDelta } from './spec-delta.mjs';
+import { conflict } from './feature-transaction.mjs';
+import { maskMarkdownLines, parseDelta } from './spec-delta.mjs';
 
 // 缺少项目布局契约时沿用随包默认路径；调用方传入项目 FEATURE_LAYOUT.json 登记的 prd 与 design 路径。
 export const defaultTargets = { proposal: 'spec/PRD.md', design: 'design/TECH_DESIGN.md' };
@@ -21,15 +22,16 @@ export function alignChange({ id, featureName, profile, sourcePath, files, targe
   const proposal = textOf('proposal.md');
   const design = textOf('design.md');
   const tasks = textOf('tasks.md');
-  const deltas = classified.filter(file => file.relative.startsWith('specs/') && file.relative.endsWith('/spec.md')).sort((a, b) => a.relative.localeCompare(b.relative));
+  const deltas = classified.filter(file => file.relative !== 'proposal.md' && mergedSource(file.relative) === 'proposal').sort((a, b) => a.relative.localeCompare(b.relative));
   const prd = renderPrd({ id, featureName, profile, sourcePath, proposal, deltas, tasks, design, byProject, targets });
   const tech = renderDesign({ id, featureName, profile, sourcePath, proposal: Boolean(proposal), design, tasks, targets });
-  const outputs = new Map();
-  outputs.set(targets.proposal, Buffer.from(prd));
-  outputs.set(targets.design, Buffer.from(tech));
-  for (const file of classified) {
-    if (!file.targetRel || file.targetRel === targets.proposal || file.targetRel === targets.design) continue;
-    const rewritten = file.bytes.includes(0) ? file.bytes : Buffer.from(rewriteMarkdown(file.bytes.toString('utf8'), `${sourcePath}/${file.relative}`, file.targetRel, sourcePath, featureName, byProject));
+  const attachments = classified.filter(file => file.targetRel && !mergedSource(file.relative));
+  const outputs = new Map([[targets.proposal, Buffer.from(prd)], [targets.design, Buffer.from(tech)]]);
+  checkOutputPaths(['BRIEF.md', 'context/_INDEX.md', targets.proposal, targets.design, ...attachments.map(file => file.targetRel)]);
+  for (const file of attachments) {
+    const text = file.bytes.toString('utf8');
+    const markdown = /\.md$/i.test(file.relative) && !file.bytes.includes(0) && Buffer.from(text).equals(file.bytes);
+    const rewritten = markdown ? Buffer.from(rewriteMarkdown(text, `${sourcePath}/${file.relative}`, file.targetRel, sourcePath, featureName, byProject)) : file.bytes;
     outputs.set(file.targetRel, rewritten);
   }
   const bytesFor = relative => {
@@ -45,12 +47,34 @@ export function alignChange({ id, featureName, profile, sourcePath, files, targe
   };
 }
 
-export function targetFor(relative, targets = defaultTargets) {
-  if (relative === 'proposal.md') return targets.proposal;
-  if (relative === 'design.md' || relative === 'tasks.md') return targets.design;
+function mergedSource(relative) {
+  if (relative === 'proposal.md' || /^specs\/.+\/spec\.md$/.test(relative)) return 'proposal';
+  if (relative === 'design.md' || relative === 'tasks.md') return 'design';
+  return null;
+}
+
+function targetFor(relative, targets) {
   if (relative === '.openspec.yaml') return null;
-  if (relative.startsWith('specs/') && relative.endsWith('/spec.md')) return targets.proposal;
+  const artifact = mergedSource(relative);
+  if (artifact) return targets[artifact];
+  // Keep OpenSpec's index as material alongside the generated MAI index.
+  relative = relative.replace(/(^|\/)_INDEX\.md(?=\/|$)/gi, '$1_INDEX.openspec.md');
+  if (relative.split('/').at(-1).toLowerCase() === 'brief.md') relative = relative.replace(/brief\.md$/i, 'BRIEF.openspec.md');
   return `context/${relative}`;
+}
+
+function checkOutputPaths(paths) {
+  const known = new Set();
+  for (const original of paths) {
+    const file = original.normalize('NFC').toLowerCase();
+    if (known.has(file)) throw conflict(`迁移目标路径冲突：${original}`);
+    known.add(file);
+  }
+  for (const file of known) {
+    for (let parent = path.posix.dirname(file); parent !== '.'; parent = path.posix.dirname(parent)) {
+      if (known.has(parent)) throw conflict(`迁移目标路径冲突：${parent}`);
+    }
+  }
 }
 
 function renderPrd({ id, featureName, profile, sourcePath, proposal, deltas, tasks, design, byProject, targets }) {
@@ -186,23 +210,7 @@ ${taskBody}
 
 function proposalSections(text) {
   if (!text) return { title: '', why: '', scope: '', exclude: '', capabilities: '', impact: '', rest: '', hasCapabilities: false };
-  const lines = text.split(/\r?\n/);
-  const title = lines.find(line => /^#\s+/.test(line))?.replace(/^#\s+/, '').trim() || '';
-  const blocks = [];
-  const intro = [];
-  let current = null;
-  for (const line of lines) {
-    if (/^#\s+/.test(line)) continue;
-    const heading = line.match(/^##\s+(.+?)\s*$/);
-    if (heading) {
-      current = { title: heading[1], body: [] };
-      blocks.push(current);
-      continue;
-    }
-    if (current) current.body.push(line);
-    else intro.push(line);
-  }
-  if (intro.join('\n').trim()) blocks.unshift({ title: '', body: intro });
+  const { title, blocks } = headingBlocks(text);
   const used = new Set();
   const claim = pattern => {
     const matched = blocks.filter(block => pattern.test(block.title));
@@ -227,7 +235,7 @@ function nonGoals(design) {
 function designParts(text) {
   const empty = { context: '', goals: '', decisions: '', risks: '', migration: '', rest: '' };
   if (!text) return empty;
-  const blocks = headingBlocks(text);
+  const { blocks } = headingBlocks(text);
   const used = new Set();
   const claim = pattern => {
     const matched = blocks.filter(block => pattern.test(block.title));
@@ -244,12 +252,16 @@ function designParts(text) {
 }
 
 function headingBlocks(text) {
+  const lines = text.split(/\r\n|\r|\n/);
+  const mask = maskMarkdownLines(lines);
   const blocks = [];
   const intro = [];
   let current = null;
-  for (const line of text.split(/\r?\n/)) {
-    if (/^#\s+/.test(line)) continue;
-    const heading = line.match(/^##\s+(.+?)\s*$/);
+  let title = '';
+  for (const [index, line] of lines.entries()) {
+    const top = !mask[index] && line.match(/^ {0,3}#[ \t]+(.+?)\s*$/);
+    if (top) { title ||= top[1]; continue; }
+    const heading = !mask[index] && line.match(/^ {0,3}##[ \t]+(.+?)\s*$/);
     if (heading) {
       current = { title: heading[1], body: [] };
       blocks.push(current);
@@ -259,7 +271,11 @@ function headingBlocks(text) {
     else intro.push(line);
   }
   if (intro.join('\n').trim()) blocks.unshift({ title: '', body: intro });
-  return blocks;
+  return { title, blocks };
+}
+
+export function titleFromProposal(text) {
+  return text ? headingBlocks(text).title : '';
 }
 
 function capabilityWarnings(proposal, deltas) {
@@ -278,24 +294,20 @@ function deltaRequirements(deltas, sourcePath, featureName, byProject) {
   const rows = { ADDED: [], MODIFIED: [], REMOVED: [], RENAMED: [] };
   const acceptance = [];
   const gaps = [];
+  const purposes = [];
   let index = 1;
   const nextId = () => `FR-${String(index++).padStart(2, '0')}`;
   for (const file of deltas) {
     const capability = file.relative.slice('specs/'.length, -'/spec.md'.length);
     const text = rewriteMarkdown(file.bytes.toString('utf8'), `${sourcePath}/${file.relative}`, file.targetRel, sourcePath, featureName, byProject);
     const parsed = parseDelta(text, capability);
+    if (parsed.purpose) purposes.push(`能力 \`${capability}\`：${parsed.purpose}`);
     for (const finding of parsed.findings) gaps.push(finding.message);
     const sourceRel = `${sourcePath}/specs/${capability}/spec.md`;
     for (const item of parsed.ADDED) rows.ADDED.push(requirementRow(nextId(), capability, item, acceptance, gaps));
     for (const item of parsed.MODIFIED) rows.MODIFIED.push(requirementRow(nextId(), capability, item, acceptance, gaps));
     for (const name of parsed.REMOVED) rows.REMOVED.push(`- ${name}（${capability}，来源 \`${sourceRel}\`）`);
     for (const item of parsed.RENAMED) rows.RENAMED.push(`- ${item.from} → ${item.to}（${capability}）`);
-  }
-  const purposes = [];
-  for (const file of deltas) {
-    const capability = file.relative.slice('specs/'.length, -'/spec.md'.length);
-    const purpose = file.bytes.toString('utf8').match(/^## Purpose\s*\n+([\s\S]*?)(?=\n## |$)/);
-    if (purpose?.[1].trim()) purposes.push(`能力 \`${capability}\`：${purpose[1].trim()}`);
   }
   const parts = [];
   if (purposes.length) parts.push(purposes.join('\n\n'));
@@ -328,15 +340,18 @@ function scenariosOf(raw) {
   return marks.map((mark, index) => {
     const start = mark.index + mark[0].length;
     const body = raw.slice(start, marks[index + 1]?.index ?? raw.length);
-    return { name: mark[1].trim(), given: pick(body, 'GIVEN'), when: pick(body, 'WHEN'), then: pick(body, 'THEN') };
+    const conditions = { GIVEN: [], WHEN: [], THEN: [] };
+    let label;
+    for (const line of body.split(/\r?\n/)) {
+      const condition = line.match(/^\s*(?:[-*+]\s+)?(?:\*\*(GIVEN|WHEN|THEN|AND)\*\*|(GIVEN|WHEN|THEN|AND))[ \t]+(.+)$/i);
+      if (!condition) continue;
+      const keyword = (condition[1] || condition[2]).toUpperCase();
+      if (keyword !== 'AND') label = keyword;
+      (conditions[label] || conditions.GIVEN).push(condition[3].trim());
+    }
+    const value = key => conditions[key].join('；并且 ') || '来源未单列';
+    return { name: mark[1].trim(), given: value('GIVEN'), when: value('WHEN'), then: value('THEN') };
   });
-}
-
-function pick(body, label) {
-  const bullet = body.match(new RegExp(`^\\s*[-*]\\s+${label}\\s+(.+)$`, 'mi'));
-  if (bullet) return bullet[1].trim();
-  const bold = body.match(new RegExp(`\\*\\*${label}\\*\\*\\s+(.+)`, 'i'));
-  return bold ? bold[1].trim() : '来源未单列';
 }
 
 function behaviorOf(raw) {
@@ -351,7 +366,10 @@ function behaviorOf(raw) {
 function nextTask(source) {
   if (source === null || source === undefined) return '缺少任务清单，当前不可接续。';
   const items = [];
-  for (const line of source.split(/\r?\n/)) {
+  const lines = source.split(/\r?\n/);
+  const mask = maskMarkdownLines(lines);
+  for (const [index, line] of lines.entries()) {
+    if (mask[index]) continue;
     const match = line.match(/^(\s*)[-*]\s+\[([ xX])\]\s+(.*)$/);
     if (match) items.push({ indent: match[1].length, done: match[2].toLowerCase() === 'x', text: match[3] });
   }
@@ -366,15 +384,10 @@ function nextTask(source) {
 
 function rewriteMarkdown(text, fromProjectFile, targetRel, sourcePath, featureName, byProject) {
   if (!targetRel) return text;
-  const lines = text.split(/\n/);
-  let fence = null;
-  const rewritten = lines.map(line => {
-    if (fence) {
-      if (new RegExp(`^ {0,3}${fence[0]}{${fence.length},}\\s*$`).test(line)) fence = null;
-      return line;
-    }
-    const opened = line.match(/^ {0,3}(`{3,}|~{3,})/);
-    if (opened) { fence = opened[1]; return line; }
+  const lines = text.split('\n');
+  const mask = maskMarkdownLines(lines.map(line => line.replace(/\r$/, '')));
+  const rewritten = lines.map((line, index) => {
+    if (mask[index]) return line;
     return line.replace(/(!?\[[^\]]*]\()([^)]+)(\))/g, (all, open, destination, close) => {
       const next = rewriteDestination(destination, fromProjectFile, targetRel, sourcePath, featureName, byProject);
       return next ? `${open}${next}${close}` : all;

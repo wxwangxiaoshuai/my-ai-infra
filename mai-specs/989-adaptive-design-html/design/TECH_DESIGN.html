@@ -1,0 +1,257 @@
+<!doctype html>
+<html lang="zh-CN" data-generated-by="my-render-design-html">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>技术方案 HTML 宿主样式自适应与组件基座固化</title>
+  <link rel="stylesheet" href="../../_design/review-base.css">
+  <link rel="stylesheet" href="../../_design/project-theme.css">
+  <script defer src="../../_design/review-runtime.js"></script>
+</head>
+<body data-layout="bento">
+  <header class="doc-topbar">
+    <div class="brand-id">
+      <img class="brand-logo" src="../../../web/assets/logo.png" alt="my-ai-infra" onerror="this.hidden=true">
+      <span>my-ai-infra · 技术方案审阅</span>
+    </div>
+    <div class="topbar-right">
+      <nav class="doc-nav" data-toc aria-label="章节导航">
+        <a href="#sec-arch">原则与架构</a>
+        <a href="#sec-data">数据结构与静态源</a>
+        <a href="#sec-flow">生成与运行时链路</a>
+        <a href="#sec-metrics">样板开销对比</a>
+        <a href="#sec-files">变更文件与代码</a>
+        <a href="#sec-summary">方案小结</a>
+      </nav>
+    </div>
+  </header>
+  <div class="doc-shell">
+    <main id="main-content">
+      <section class="hero" aria-labelledby="doc-title">
+        <div>
+          <h1 id="doc-title">技术方案 HTML 宿主样式自适应与组件基座固化</h1>
+          <p class="hero-lead">将公共版式样式与图表交互运行时收敛至 <code>mai-specs/_design/</code>，首次按白名单固化宿主设计规范，常规转换仅读取精简规则并直出纯外链语义化 HTML。</p>
+        </div>
+        <figure class="hero-graphic">
+          <div class="svg-stage">
+            <svg viewBox="0 0 560 210" role="img" aria-labelledby="hero-title hero-desc">
+              <title id="hero-title">双层基座外链与按需国内图表架构</title>
+              <desc id="hero-desc">宿主设计源与随包基座落盘至 mai-specs/_design/，精简 HTML 通过相对路径经典外链加载并按需注入 npmmirror 图表资源。</desc>
+              <defs>
+                <marker id="arr" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+                  <path d="M0 0 L8 4 L0 8 Z" fill="var(--doc-brand)"></path>
+                </marker>
+              </defs>
+              <rect x="12" y="20" width="154" height="72" rx="8" fill="var(--doc-surface)" stroke="var(--doc-border-strong)" stroke-width="1.5"></rect>
+              <text x="89" y="50" text-anchor="middle" fill="var(--doc-text)" font-size="13.5" font-weight="600">宿主设计源</text>
+              <text x="89" y="71" text-anchor="middle" fill="var(--doc-text-secondary)" font-size="11.5">Tokens / CSS / Logo</text>
+
+              <rect x="12" y="116" width="154" height="72" rx="8" fill="var(--doc-surface)" stroke="var(--doc-border-strong)" stroke-width="1.5"></rect>
+              <text x="89" y="146" text-anchor="middle" fill="var(--doc-text)" font-size="13.5" font-weight="600">随包公共基座</text>
+              <text x="89" y="167" text-anchor="middle" fill="var(--doc-text-secondary)" font-size="11.5">base.css + runtime.js</text>
+
+              <rect x="202" y="52" width="168" height="104" rx="10" fill="var(--doc-brand-soft)" stroke="var(--doc-brand)" stroke-width="2"></rect>
+              <text x="286" y="84" text-anchor="middle" fill="var(--doc-text)" font-size="14" font-weight="700">mai-specs/_design/</text>
+              <text x="286" y="107" text-anchor="middle" fill="var(--doc-text-secondary)" font-size="11.5">project-theme.json（Agent 读）</text>
+              <text x="286" y="126" text-anchor="middle" fill="var(--doc-text-secondary)" font-size="11.5">project-theme.css（浏览器读）</text>
+              <text x="286" y="144" text-anchor="middle" fill="var(--doc-brand-strong)" font-size="11" font-weight="600">4 套版式 · 内置线性图标</text>
+
+              <rect x="406" y="22" width="142" height="74" rx="8" fill="var(--doc-surface)" stroke="var(--doc-brand)" stroke-width="1.8"></rect>
+              <text x="477" y="52" text-anchor="middle" fill="var(--doc-text)" font-size="13.5" font-weight="600">TECH_DESIGN.html</text>
+              <text x="477" y="73" text-anchor="middle" fill="var(--doc-text-secondary)" font-size="11.5">0 行内联 CSS / JS</text>
+
+              <rect x="406" y="116" width="142" height="72" rx="8" fill="var(--doc-surface)" stroke="var(--doc-border-strong)" stroke-width="1.5"></rect>
+              <text x="477" y="146" text-anchor="middle" fill="var(--doc-text)" font-size="13" font-weight="600">npmmirror + BootCDN</text>
+              <text x="477" y="167" text-anchor="middle" fill="var(--doc-text-secondary)" font-size="11">视口优先按需挂载</text>
+
+              <path d="M166 56 H184 V84 H198" fill="none" stroke="var(--doc-brand)" stroke-width="1.8" marker-end="url(#arr)"></path>
+              <path d="M166 152 H184 V124 H198" fill="none" stroke="var(--doc-brand)" stroke-width="1.8" marker-end="url(#arr)"></path>
+              <path d="M370 86 H402" fill="none" stroke="var(--doc-brand)" stroke-width="1.8" marker-end="url(#arr)"></path>
+              <path d="M477 96 V112" fill="none" stroke="var(--doc-brand)" stroke-width="1.8" marker-end="url(#arr)"></path>
+            </svg>
+          </div>
+          <figcaption>分离生成期元数据与浏览器样式变量，兼容本地 <code>file://</code> 直开并按需挂载国内图表库。</figcaption>
+        </figure>
+        <div class="hero-bento-metrics">
+          <div class="metric-card"><strong>0 行</strong><span>单篇 HTML 内联排版 CSS / 运行时 JS</span></div>
+          <div class="metric-card"><strong>61 行</strong><span>渐进式披露后的主 Skill 指令体积</span></div>
+          <div class="metric-card"><strong>4 套版式</strong><span>editorial / sidebar / pipeline / bento</span></div>
+          <div class="metric-card"><strong>双源回退</strong><span>npmmirror 主源 + BootCDN 备源 + 离线图源</span></div>
+        </div>
+      </section>
+
+      <div class="sections-flow">
+        <section id="sec-arch">
+          <h2><span data-icon="architecture" aria-hidden="true"></span>设计原则与整体架构</h2>
+          <ul>
+            <li><strong>渐进式上下文披露</strong>：首次探测细则独立至 <code>references/host-theme-init.md</code>，常规调用仅读取 61 行主规则与 <code>project-theme.json</code>，大幅节省输入上下文。</li>
+            <li><strong>规避 <code>file://</code> 跨源限制</strong>：浏览器仅通过经典 <code>&lt;link&gt;</code> 加载 <code>project-theme.css</code> 并由经典 <code>defer</code> 脚本经 <code>getComputedStyle</code> 提取语义变量，消除本地 <code>fetch</code> 与 ES Module 拦截。</li>
+            <li><strong>零侵入装配器</strong>：完全复用 <code>src/store.mjs</code> 递归 Skill 文件分发能力，保持 CLI/Web 装配源码不变。</li>
+          </ul>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>发行包唯一源、项目级 <code>mai-specs/_design/</code> 与国内静态源协作边界</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>flowchart LR
+  accTitle: 审阅基座与宿主主题分层架构
+  subgraph Pkg["my-ai-infra 发行包"]
+    S["SKILL.md + references/host-theme-init.md"]
+    B["assets/review-base.css + review-runtime.js"]
+  end
+  subgraph Repo["目标宿主仓库"]
+    H["宿主设计源: design-system / CSS / Logo"]
+    D["mai-specs/_design/: project-theme + 公共基座"]
+    O["TECH_DESIGN.html（纯语义正文 + 3 行外链）"]
+  end
+  subgraph CDN["国内静态 CDN（按需挂载）"]
+    M["npmmirror 主源: Mermaid / Highlight / ECharts"]
+    F["BootCDN 备源 + 离线展开回退"]
+  end
+  H --&gt;|"首次白名单 ≤5 文件"| D
+  B --&gt;|"首次缺失时复制"| D
+  S --&gt; O
+  D --&gt;|"经典 link + defer"| O
+  O --&gt;|"视口优先懒渲染"| M
+  M -.->|"onerror 切换"| F</pre>
+            </details>
+          </figure>
+        </section>
+
+        <section id="sec-data">
+          <h2><span data-icon="database" aria-hidden="true"></span>数据结构与国内静态源契约</h2>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>文件 / 字段</th><th>类型</th><th>职责与边界</th></tr></thead>
+              <tbody>
+                <tr><td><code>project-theme.json#mode</code></td><td><code>"detected" | "fallback"</code></td><td>标识检出宿主前端规范或采用默认中性工程主题</td></tr>
+                <tr><td><code>project-theme.json#generatedBy</code></td><td><code>"my-render-design-html"</code></td><td>归属校验标记，缺失时视为手写文件保留现场</td></tr>
+                <tr><td><code>project-theme.css</code></td><td><code>CSS Custom Properties</code></td><td>纯变量表优先 <code>@import</code> 桥接；混合重置样式仅提取 <code>--doc-*</code> 色阶与圆角</td></tr>
+                <tr><td><code>CDN.mermaid / hljs / echarts</code></td><td><code>string[]</code></td><td>主源锁定 <code>registry.npmmirror.com</code>（11.12.0 / 11.11.1 / 5.6.0），备源锁定 <code>cdn.bootcdn.net</code></td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="sec-flow">
+          <h2><span data-icon="flow" aria-hidden="true"></span>生成与运行时链路</h2>
+          <figure class="diagram-card" data-diagram>
+            <div class="diagram-output" tabindex="0" hidden></div>
+            <figcaption>首次探测固化、二次快速复用与浏览器视口优先懒渲染时序</figcaption>
+            <details>
+              <summary>查看图源</summary>
+              <pre data-mermaid>sequenceDiagram
+  accTitle: 生成期复用与运行期按需渲染时序
+  participant A as Coding Agent
+  participant D as mai-specs/_design/
+  participant B as 浏览器 file:// 运行时
+  participant C as npmmirror / BootCDN
+
+  A-&gt;&gt;D: 检查基座与 project-theme.json
+  alt 首次运行或要求刷新
+    A-&gt;&gt;A: 按需加载 references/host-theme-init.md
+    A-&gt;&gt;D: 同步基座并探测 ≤5 文件写入 project-theme
+  else 已就绪
+    D--&gt;&gt;A: 仅读 project-theme.json（跳过初始化指南）
+  end
+  A-&gt;&gt;B: 输出精简外链 TECH_DESIGN.html
+  B-&gt;&gt;B: 自动挂载主题切换、侧栏目录、代码复制与内置图标
+  B-&gt;&gt;C: 仅对存在的 pre code / data-diagram / data-echarts 请求脚本
+  C--&gt;&gt;B: IntersectionObserver 视口优先 + 空闲分片完成渲染</pre>
+            </details>
+          </figure>
+        </section>
+
+        <section id="sec-metrics">
+          <h2><span data-icon="metrics" aria-hidden="true"></span>单篇样板开销实测对比</h2>
+          <figure class="diagram-card" data-echarts='{"tooltip":{"trigger":"axis"},"legend":{"top":0},"grid":{"left":48,"right":24,"top":36,"bottom":28},"xAxis":{"type":"category","data":["单篇内联 CSS/JS 行数","模板文件总行数","常规调用读取 Skill 行数"]},"yAxis":{"type":"value"},"series":[{"name":"旧单文件内联方案","type":"bar","barMaxWidth":36,"data":[180,233,296]},{"name":"外链 _design + 渐进披露方案","type":"bar","barMaxWidth":36,"data":[0,40,75]}]}'>
+            <figcaption>实测对比本仓库历史产物（990 / 994）与新外链基座方案的固定样板规模。</figcaption>
+            <details>
+              <summary>查看图表数据</summary>
+              <div class="table-wrap">
+                <table>
+                  <thead><tr><th>对比维度</th><th>旧单文件内联方案</th><th>外链 _design + 渐进披露方案</th><th>缩减比例</th></tr></thead>
+                  <tbody>
+                    <tr><td>单篇 HTML 内联 CSS/JS 行数</td><td>180 行</td><td>0 行</td><td>-100%</td></tr>
+                    <tr><td>HTML 壳层模板总行数</td><td>233 行</td><td>40 行</td><td>-82.8%</td></tr>
+                    <tr><td>常规调用读取规则 + 模板/配置行数</td><td>296 行</td><td>~75 行（SKILL.md + project-theme.json）</td><td>-74.7%</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </details>
+          </figure>
+        </section>
+
+        <section id="sec-files">
+          <h2><span data-icon="code" aria-hidden="true"></span>变更文件与核心代码</h2>
+          <div class="code-panel" data-title="变更文件目录清单（+ 新增 / ! 修改）">
+            <pre><code class="language-diff">! assets/skills/my-render-design-html/SKILL.md                                 # 精炼为 61 行核心规则，首次探测按需延迟加载
++ assets/skills/my-render-design-html/references/host-theme-init.md            # 首次宿主规范 5 文件白名单探测与 _design 初始化细则
++ assets/skills/my-render-design-html/assets/review-base.css                   # 4 套版式骨架、组件样式与默认工程回退变量
++ assets/skills/my-render-design-html/assets/review-runtime.js                 # 内置图标、npmmirror/BootCDN 按需加载、视口懒渲染与灯箱复制
+! assets/skills/my-render-design-html/assets/templates/DESIGN_REVIEW.tmpl.html # 裁剪为 40 行纯外链结构壳层
+! assets/skills/my-create-design/SKILL.md                                      # 同步首次生成 _design 时的收尾路径报告
+! assets/skills/my-create-design/assets/templates/TECH_DESIGN.simple.tmpl.md   # 对齐具体变更文件与新增/修改/删除列指引
+! manifest.yml                                                                 # 登记新增的随包基座与初始化参考文档
+! scripts/release-check.mjs                                                    # 纳入发行包白名单完整性断言
+! docs/workflow-skills.md                                                      # 更新外链基座与多版式说明
+! README.md                                                                    # 同步 Skill 能力摘要表
+! test/workflow-evals.md                                                       # 补充宿主探测复用、4 套版式与按需图表评测矩阵
++ test/design-html-runtime.test.mjs                                            # 装配契约、文案真源及浏览器双源/离线回归测试</code></pre>
+          </div>
+
+          <div class="code-panel" data-tabs>
+            <div class="code-head">
+              <div class="tab-group" role="tablist" aria-label="关键实现片段">
+                <button type="button" class="tab-btn" role="tab" aria-selected="true" data-tab-target="code-lazy">运行期：视口优先 + 空闲分片懒渲染</button>
+                <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab-target="code-bridge">宿主层：BXY 变量桥接</button>
+              </div>
+            </div>
+            <pre id="code-lazy" role="tabpanel"><code class="language-javascript">function scheduleProgressive(elements, renderFn) {
+  const pending = new Set(elements);
+  if (!pending.size) return Promise.resolve();
+  const idle = window.requestIdleCallback || ((cb) =&gt; setTimeout(cb, 50));
+  return new Promise((resolve) =&gt; {
+    let observer = null;
+    const runOne = async (el) =&gt; {
+      if (!pending.has(el)) return;
+      pending.delete(el);
+      observer?.unobserve(el);
+      await renderFn(el);
+      if (!pending.size) { observer?.disconnect(); resolve(); }
+    };
+    if (window.IntersectionObserver) {
+      observer = new IntersectionObserver((entries) =&gt; {
+        entries.forEach((e) =&gt; { if (e.isIntersecting) runOne(e.target); });
+      }, { rootMargin: '320px 0px' });
+      pending.forEach((el) =&gt; observer.observe(el));
+    }
+    const pumpIdle = () =&gt; {
+      const next = pending.values().next().value;
+      if (next) runOne(next).then(() =&gt; { if (pending.size) idle(pumpIdle); });
+    };
+    idle(pumpIdle);
+  });
+}</code></pre>
+            <pre id="code-bridge" role="tabpanel" hidden><code class="language-css">@import url("../../design-system/bxy-design-tokens.css");
+
+:root, [data-theme="light"] {
+  --doc-brand: var(--bxy-color-brand, #ff7918);
+  --doc-bg: var(--bxy-color-page, #f5f5f5);
+  --doc-surface: var(--bxy-color-card, #ffffff);
+  --doc-text: var(--bxy-color-text, #262626);
+  --doc-radius: var(--bxy-radius-lg, 12px);
+}</code></pre>
+          </div>
+        </section>
+
+        <section id="sec-summary">
+          <h2><span data-icon="summary" aria-hidden="true"></span>方案小结</h2>
+          <p>通过“Skill 规则渐进披露 + <code>mai-specs/_design/</code> 静态外链 + 运行时按需与视口优先懒加载”三重减重，将常规调用的输入与输出样板双双削减 75% 以上，同时实现宿主品牌自动贴合、4 套版式分化与国内图表秒开。</p>
+        </section>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

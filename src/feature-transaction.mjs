@@ -10,7 +10,7 @@ const pendingRelative = 'mai-specs/.mai-migration/pending';
 export function digest(bytes) {
   return createHash('sha256').update(bytes).digest('hex');
 }
-export function canonical(value) {
+function canonical(value) {
   if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
   if (value && typeof value === 'object') return `{${Object.keys(value).sort().map(key => `${JSON.stringify(key)}:${canonical(value[key])}`).join(',')}}`;
   return JSON.stringify(value ?? null);
@@ -18,27 +18,30 @@ export function canonical(value) {
 export function revisionOf(payload) {
   return digest(canonical(payload));
 }
+export function quoteArgument(value) {
+  return /^[A-Za-z0-9_./:,-]+$/.test(value) ? value : `'${value.replaceAll("'", "'\\''")}'`;
+}
 function alive(pid) {
   if (!Number.isInteger(pid) || pid <= 0) return false;
   try { process.kill(pid, 0); return true; } catch (error) { return error.code === 'EPERM'; }
 }
 async function readOwner(root) {
-  const file = path.join(lockPath(root), 'owner.json');
+  const file = await safe(root, 'mai-specs/.feature-init.lock/owner.json');
   try { return JSON.parse(await fs.readFile(file, 'utf8')); } catch (error) { if (error.code === 'ENOENT') return null; throw error; }
 }
-export async function pendingInfo(root) {
-  const directory = path.join(root, pendingRelative);
+async function pendingInfo(root) {
+  const directory = await safe(root, pendingRelative);
   const info = await stat(directory);
   if (!info) return null;
   if (!info.isDirectory() || info.isSymbolicLink()) throw conflict(`恢复材料不是普通目录：${pendingRelative}`);
-  const journalFile = path.join(directory, 'journal.json');
+  const journalFile = await safe(root, `${pendingRelative}/journal.json`);
   let journal = null;
   try { journal = JSON.parse(await fs.readFile(journalFile, 'utf8')); } catch (error) { if (error.code !== 'ENOENT') throw error; }
-  const committed = Boolean(await stat(path.join(directory, 'commit.json')));
+  const committed = Boolean(await stat(await safe(root, `${pendingRelative}/commit.json`)));
   return { directory, journal, committed };
 }
 
-export async function assertWritableWorkspace(root) {
+async function assertWritableWorkspace(root) {
   const pending = await pendingInfo(root);
   const owner = await readOwner(root);
   const lock = await stat(lockPath(root));
@@ -253,7 +256,7 @@ export function publicPlan(plan) {
   };
 }
 
-export async function planRecovery(root) {
+export async function planRecovery(root, project) {
   const pending = await pendingInfo(root);
   if (!pending) return { operation: 'recover', canApply: false, unchanged: true, messages: ['没有未完成的迁移，无须恢复。'], findings: [], actions: [], revision: null };
   if (!pending.journal) throw conflict(`恢复日志不可读：${pending.directory}。请按备份逐路径核对，不要删除公共锁。`);
@@ -265,13 +268,13 @@ export async function planRecovery(root) {
     try { actual = await fileState(root, entry.path); } catch (error) { actual = { error: error.message }; }
     snapshot.push({ path: entry.path, phase: entry.phase, sha256: actual?.sha256 || null });
   }
-  const revision = revisionOf({ operation: 'recover', committed: pending.committed, journal: pending.journal.revision, snapshot });
+  const revision = revisionOf({ root, operation: 'recover', committed: pending.committed, journal: pending.journal.revision, snapshot });
   return {
     operation: 'recover', canApply: true, revision, committed: pending.committed, findings: [],
     messages: [pending.committed ? '事务已提交，恢复只会清理日志。' : '事务未提交，恢复会逆序撤回仍能证明属于本次操作的写入。', '执行期间请暂停编辑预览列出的受影响文件，完成后即可继续编辑。'],
     affected: pending.journal.actions.map(entry => entry.path),
     actions: pending.journal.actions.map(entry => ({ path: entry.path, role: entry.role, action: pending.committed ? 'cleanup' : 'rollback' })),
-    submit: `mai migrate recover --revision ${revision}`,
+    submit: `mai migrate recover --revision ${revision}${project ? ` --project ${quoteArgument(root)}` : ''}`,
   };
 }
 

@@ -31,7 +31,7 @@ Esc、关闭按钮和遮罩可关闭预览，返回配置继续调整；正在�
 | `migrate openspec` | 预览或提交 OpenSpec 迁移 | `--change`、`--changes`、`--active`、`--all`、`--dry-run`、`--revision` |
 | `migrate recover` | 预览或提交中断迁移的恢复 | `--dry-run`、`--revision` |
 
-`init`、`plan`、`sync`、`doctor`、`config`、`catalog`、`defaults`、`setup`、`upgrade`、`asset` 和 `web` 支持 `--home`。`--help` / `-h` 查看帮助，`--version` / `-v` 查看版本。无效参数和额外位置参数会报错。返回 `0` 表示成功或迁移无操作，`1` 表示参数错误、意外错误或 doctor 发现未初始化/安装漂移；项目内容冲突、迁移阻塞、过期 revision、待恢复和 Feature 初始化冲突返回 `2`。报错包含路径、原因及只读 plan 的处理指引。迁移和恢复只接受 `--project`、范围、`--dry-run` 与 `--revision`。
+`init`、`plan`、`sync`、`doctor`、`config`、`catalog`、`defaults`、`setup`、`upgrade`、`asset`、`agents`、`memory` 和 `web` 支持 `--home`。`--help` / `-h` 查看帮助，`--version` / `-v` 查看版本。无效参数和额外位置参数会报错。返回 `0` 表示成功或迁移无操作，`1` 表示参数错误、意外错误或 doctor 发现未初始化/安装漂移；项目内容冲突、迁移阻塞、过期 revision、待恢复和 Feature 初始化冲突返回 `2`。报错包含路径、原因及只读 plan 的处理指引。迁移与恢复都支持 `--project`，并需要在 `--dry-run` 与 `--revision` 中选择一项。迁移额外需要一个范围选项。
 
 路径含空格时加引号。项目目录必须已经存在；无 `--project` 时使用当前目录。个人库和目标项目必须分开，不能互相嵌套。
 
@@ -42,7 +42,7 @@ my-ai-infra web --project "/path/to/my repo" --home "/path/to/personal assets" -
 
 ## 选择工具与 Skill
 
-工具值为 `codex`、`claudecode`、`cursor`、`copilot`、`mcode`；CLI 也接受 `claude`、`claude-code`、`github-copilot`、`minimax`、`minimax-code`。
+工具值为 `codex`、`claudecode`、`cursor`、`copilot`、`mcode`、`qoder`、`qodercn`、`dsh`、`antigravity`；CLI 也接受 `claude`、`claude-code`、`github-copilot`、`minimax`、`minimax-code`、`qoder-cn`、`deepseek-harness`、`agy`。
 
 交互式 `init` / `setup` 只展示工具多选菜单：↑/↓ 移动、空格切换选中、`a` 全选/清空、Enter 确认。已有工具偏好默认勾选；至少保留一项。Esc 或 Ctrl+C 取消，取消时不安装资产、不写入项目。未保存固定 Skill 清单时，CLI 与 Web 新项目默认选择所有可用 Skill，包含新增个人 Skill；显式保存过 Skill 清单或已有项目配置时沿用清单，`--skills` 可显式覆盖。标准输入或输出未连接终端时沿用相同规则。项目 `init` / `sync` 的 `--yes` 跳过工具和冲突策略选择，默认按 merge 处理；可通过 `--conflict merge|replace|abort` 明确指定策略。全局 `setup` 仍保护工具入口的同名修改并报告冲突。
 
@@ -145,7 +145,7 @@ mai migrate openspec --change add-login --revision HASH
 mai migrate recover --dry-run
 ```
 
-预览 JSON 写到 stdout，`revision` 和可复制的提交命令放在结果末尾。终端还会给出摘要，最后一行是提交命令。输出被重定向时只保留 JSON。不可提交时不打印提交命令，并退出 2。空的 `--active` 或 `--changes` 报告无可迁移项并退出 0。找不到活动 change、同时选择两种范围、或提交过期 revision 时退出 2，且不写文件。
+预览 JSON 写到 stdout，`revision` 和可复制的提交命令放在结果末尾。终端还会给出摘要，最后一行是提交命令。输出被重定向时只保留 JSON。不可提交时不打印提交命令，并退出 2。空的 `--active` 或 `--changes` 报告无可迁移项并退出 0。找不到活动 change 或提交过期 revision 时退出 2。同时选择两种范围属于参数错误，退出 1。这些情况均不会写入文件。
 
 每个活动 change 按 MAI 布局对齐，原 `openspec/` 保持只读：
 
@@ -153,24 +153,26 @@ mai migrate recover --dry-run
 |---|---|
 | `proposal.md`，以及差量里的 Purpose、ADDED、MODIFIED、REMOVED、RENAMED 和场景 | `mai-specs/NNN-slug/spec/PRD.md` |
 | `design.md` 与 `tasks.md` | `mai-specs/NNN-slug/design/TECH_DESIGN.md` |
-| 其他附件 | `mai-specs/NNN-slug/context/`，并记入 `context/_INDEX.md` |
+| 其他附件 | `mai-specs/NNN-slug/context/`，并记入 `context/_INDEX.md`。源 `_INDEX.md` 作为 `_INDEX.openspec.md` 保存 |
 | `.openspec.yaml`、`openspec/config.yaml` | 不写入 Feature |
 
 提案的 Why、What Changes、Capabilities、Impact，以及设计的 Context、Goals、Decisions、Risks、Migration Plan，分别进入 PRD 和技术方案的对应章节。任务勾选保持原样。BRIEF 登记三项接续入口：有效需求来源 `spec/PRD.md`、技术方案 `design/TECH_DESIGN.md`、当前任务。当前任务指向第一项未勾选任务；源任务变化并重新提交后，这一节会更新。后续阶段沿用现有 Skill，按 BRIEF 里的这些链接继续，不在阶段 Skill 中增加 OpenSpec 专用说明。提案列出的能力与 `specs/<能力>/spec.md` 不一致时，预览给出警告，仍可提交。
 
-`--all` 把活动 change 和已归档 change 都按上表对齐为 Feature。已归档 change 的 BRIEF Phase 为 `done`，登记在 ROADMAP 的已完成。仍在活动目录的 change 保持 `draft`，登记在规划中。迁移不创建 `mai-specs/specs/` 或 `mai-specs/history/`。差量只写入对应 Feature 的 PRD，不回放进 `openspec/specs/`。切换完成后，`--change`、`--changes`、`--active` 会退出 2；再次 `--all` 不改写已迁入的 Feature。
+`--all` 把活动 change 和已归档 change 都按上表对齐为 Feature。已归档 change 的 BRIEF Phase 为 `done`，登记在 ROADMAP 的已完成。首次导入的活动 change 为 `draft`，登记在规划中。同 ID 的活动项和归档项分别登记；活动目录已移入归档时复用原 Feature。迁移不创建 `mai-specs/specs/` 或 `mai-specs/history/`。差量只写入对应 Feature 的 PRD，不回放进 `openspec/specs/`。切换完成后，`--change`、`--changes`、`--active` 会退出 2；再次 `--all` 不改写已迁入的 Feature。
 
-Feature 编号从 999 递减，同一次提交内按 change ID 排序占用。实际目录以预览 JSON 的 `feature` 字段为准，例如 `mai-specs/997-add-login/`。重复导入复用原编号。源和已导入副本都有独立修改时，预览阻塞，需要先把受管副本调成一致。
+Feature 编号从 999 递减，同一次提交内按 change ID 排序占用。实际目录以预览 JSON 的 `feature` 字段为准，例如 `mai-specs/997-add-login/`。重复导入复用原编号。迁移状态记录每个生成产物的摘要，包括源材料缺失时生成的 PRD 和技术方案。源和有基线的目标同时变更时，预览会阻塞。旧状态未记录摘要的已有目标也受保护，只在其与本次生成结果一致时继续。
 
 状态在 `mai-specs/.mai-migration/state.json`，应纳入版本库。同目录的 `.gitignore` 排除 `pending/`。工作区锁是 `mai-specs/.feature-init.lock`，只在写入期间存在。执行期间暂停编辑预览列出的文件。写入中断时先执行 `mai migrate recover --dry-run`；没有未完成事务时，它说明无须恢复。常见阻塞见 [故障排查](troubleshooting.md)。
 
 ## 单一内容源与已有项目兼容
 
-项目使用 `.agents/<类型>/` 保存资产，`skills/`、`agents/`、`hooks/` 等目录并列。Codex 直接读取 `.agents/skills/` 源文件，其他工具的 Skill 目录使用相对软链接入口。全局 setup 使用用户主目录 `.agents/`。个人库与分发包采用 `assets/<类型>/`，完整扩展清单见 [统一资产管理](../assets/README.md)。
+项目使用 `.agents/<类型>/` 保存资产，`skills/`、`agents/`、`hooks/` 等目录并列。Codex、DeepSeek 与 Antigravity 直接读取 `.agents/skills/` 源文件，其他工具的 Skill 目录使用相对软链接入口。全局 setup 使用用户主目录 `.agents/`（Antigravity App `v2.36.0+` 与 CLI `v1.5.16+` 原生发现 `~/.agents/skills/`）。个人库与分发包采用 `assets/<类型>/`，完整扩展清单见 [统一资产管理](../assets/README.md)。
 
 MiniMax Code 拒绝软链接的 `SKILL.md`，因此它的入口是整个 Skill 目录的相对软链接：项目内为 `.minimax/skills/<名称>` → `../../.agents/skills/<名称>`，全局为 `~/.minimax/skills/<名称>` → `../../.agents/skills/<名称>`，正文仍是 `.agents/skills/<名称>/SKILL.md` 的普通文件，用户修改后各入口立即同步。宿主侧读取项目目录时依赖外部技能根 `workspace-minimax`（默认开启）；该来源关闭时项目内 Skill 不再被发现，可改用全局 setup。MiniMax Code 只在用户数据目录注册自定义 Agent，项目内不装配角色入口。
 
-项目规则正文由项目作者维护，不注入 SDD 正文或共享流程引用。已有不同正文的 AGENTS.md、CLAUDE.md 和 Copilot 原生规则分别备份、迁移到 .agents/rules/ 下的独立文件，原入口改为相对软链接。已有根规则即使对应工具未选中也迁移。新建 CLAUDE.md 时，AGENTS.md 是唯一内容源，两个根入口都直接链接 .agents/rules/AGENTS.md；只选 Claude Code 也创建此中心文件和 AGENTS.md 入口，后续新增 Claude Code 同样复用已有 AGENTS.md。未选 Claude Code 时不新建 CLAUDE.md；Copilot 对应 .github/copilot-instructions.md，继续独立管理。切换偏好保留已有规则与入口，删除安装记录后也能识别并保留共享关系。
+Qoder 国际/CN 共用项目 `.qoder/skills/<名称>` 目录软链，用户级分别使用 `~/.qoder`、`~/.qoder-cn`。角色采用从 `.agents/agents` 生成的普通文件镜像；DeepSeek 原生读取共享源，命名角色和自动格式化暂未接入。版本、发现开关、自定义目录和刷新方式见 [Qoder / DeepSeek 接入](qoder-deepseek.md)。
+
+项目规则正文由项目作者维护，不注入 SDD 正文或共享流程引用。已有不同正文的 AGENTS.md、CLAUDE.md 和 Copilot 原生规则分别备份、迁移到 .agents/rules/ 下的独立文件，原入口改为相对软链接。已有根规则即使对应工具未选中也迁移。新建 CLAUDE.md 时，AGENTS.md 是唯一内容源，两个根入口都直接链接 .agents/rules/AGENTS.md；已有 CLAUDE.md 软链接到根目录 AGENTS.md，且 AGENTS.md 是普通文件或受管链接时，同样按共享处理；只选 Claude Code 也创建此中心文件和 AGENTS.md 入口，后续新增 Claude Code 同样复用已有 AGENTS.md。未选 Claude Code 时不新建 CLAUDE.md；Copilot 对应 .github/copilot-instructions.md，继续独立管理。切换偏好保留已有规则与入口，删除安装记录后也能识别并保留共享关系。
 
 CLI 输出 JSON 的 nextSteps 记录空规则的初始化提示，成功应用后也在终端单独显示；Web 在预览和成功提示中显示。Codex / Claude Code 在各自会话中执行 /init；Copilot 执行 copilot init；Cursor 使用 Agent 对话补全 AGENTS.md。具体命令及官方说明见 [项目规则入口](#项目规则入口)。安装器不自动运行这些命令；doctor 健康表示安装一致，空规则仍需用户补全。
 
@@ -178,13 +180,15 @@ CLI 输出 JSON 的 nextSteps 记录空规则的初始化提示，成功应用�
 
 CLI 与 Web 在未保存固定清单时默认安装全部可用 Skill；显式默认清单与项目配置优先，sync 保留项目选择。--skills 可指定本次清单，不参与交互选择。
 
-.gitignore 增量补缺并去重，保留已有规则、注释、换行和显式反向规则。删除安装记录后留下的旧片段不会仅因没有旧 hash 而阻止安装。项目规格文档只补缺，已有正文保留。CLI 与 Web 默认 merge，交互终端发现冲突时提供 merge / replace / 终止单选。使用 --conflict 显式指定策略；--yes 或非交互环境采用默认 merge。plan 返回 conflicts、review、skipped、complete 与逐项 resolution，链接项包含 target。冲突内容的恢复方式与不同类型处理见 [初始化冲突处理](#初始化冲突处理)。
+.gitignore 增量补缺并去重，保留已有规则、注释、换行和显式反向规则。受管区块不忽略 .agents/rules/，根目录规则链接与其正文一起进入 Git；同步时会移除旧版写入区块内的 /.agents/rules/，区块外的规则保持原样，旧版为保留正文手动添加的反向规则可按需删除。删除安装记录后留下的旧片段不会仅因没有旧 hash 而阻止安装。项目规格文档只补缺，已有正文保留。CLI 与 Web 默认 merge，交互终端发现冲突时提供 merge / replace / 终止单选。使用 --conflict 显式指定策略；--yes 或非交互环境采用默认 merge。plan 返回 conflicts、review、skipped、complete 与逐项 resolution，链接项包含 target。冲突内容的恢复方式与不同类型处理见 [初始化冲突处理](#初始化冲突处理)。
 
 merge 以本地优先的目录合并补齐资产，同名不同正文保留候选；脚本和结构化文件不盲目拼接。合并后保留的本地资产记录 preserve 标记，普通同步和 doctor 尊重这些项目定制；显式 replace 才重置它们。安装状态无效时备份后重建，不使用未经校验的旧路径删除文件。merge 会备份损坏的忽略标记，再保留其他内容并重建有效标记。目录或二进制占位归档后装配，未知父目录链接保持原状并跳过依赖入口；此时部分配置可应用，但 complete 为 false，CLI 退出 2，doctor 不宣称健康。
 
 旧版 SDD 片段只有与公开 0.0.1/0.0.2 的生成正文摘要相符，或与原安装记录 hash 相符，才会备份后清理。标记不完整、重复或正文有无法确认的修改时保留并提示；不要通过删除整个目录来掩盖差异。已知旧规则共享链接迁移到 .agents/rules/ 下各自的文件，再移除旧共享源。旧生成内容清理后为空时，按所选工具保留空中心文件与有效入口。安装器不扫描或修改任意其他项目规则文件。
 
 项目状态使用 version 4，可读取 version 1/2/3 的旧记录。旧 `.agents/assets/` 布局通过 `mai plan` 预览、`mai sync` 迁移；备份旧内容并保留项目定制，仅删除迁移后为空的旧目录。备份目录 journal 保存 before/after 类型、原文或链接目标；恢复时同步核对安装记录。降级到旧版本不会自动恢复已清理的旧 SDD 片段。
+
+含新工具 ID 的配置在旧版 mai 中会报未知工具；降级前使用新版本撤回新入口并保存兼容配置，或恢复升级前备份。
 
 复制项目时保留符号链接；Windows 需要文件软链接权限。系统拒绝创建链接时，安装器报错并回滚。
 
@@ -226,6 +230,8 @@ merge 以本地优先的目录合并补齐资产，同名不同正文保留候�
 - Copilot：执行 `copilot init`，或在 CLI 会话执行 `/init`（[官方命令说明](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-command-reference)）。
 - MiniMax Code：启动 `mcode` 后执行 `/init`，补全根目录 AGENTS.md（[官方文档](https://agent.minimax.cn/docs/llms.txt)）。
 
+Qoder CLI / CN、DeepSeek Harness 与 Antigravity 可在会话中显式请求读取仓库并补全根目录 AGENTS.md。
+
 文件已存在时，可让对应工具补全已有内容。新建的 AGENTS.md 与 CLAUDE.md 共用源，Codex、Cursor、MiniMax Code 可选一个生成原则；原有独立规则保持独立。通过现有链接写入后内容立即集中生效；如果初始化工具将空链接替换成普通文件，执行 `my-ai-infra sync --project .` 重新归入中心目录。已有两份不同的非空内容时，先合并差异后再同步。
 
 ## 初始化冲突处理
@@ -233,6 +239,8 @@ merge 以本地优先的目录合并补齐资产，同名不同正文保留候�
 取消选择 Skill 时，会删除对应受管文件，并从深到浅清理因此变空的资产目录和工具入口目录；重新选择时重建文件与相对软链接。仍在使用的工具目录内，用户自行添加的文件、目录和外部链接保留，修改过的受管文件继续遵循冲突策略。
 
 已初始化项目取消 Coding 工具后，CLI `init` / `sync` 与 Web 应用变更会整体备份并移除未选工具的专属目录：Codex 的 `.codex/`、Claude Code 的 `.claude/`、Cursor 的 `.cursor/`、MiniMax Code 的 `.minimax/`。目录内的本地配置、未登记文件和空目录一并归档；再次同步也会清理旧版本残留。`.agents/` 中仍选用的 Skill、Agent、规则和已安装的扩展源保留，未启用工具的派生 Agent 格式可移除。首次初始化不清理未选工具的已有目录。
+
+Qoder / CN / DeepSeek / Antigravity 采用受管文件撤回：用户宿主根目录和未登记文件保留，`.qoder/settings.json` 与 `.agents/hooks.json` 只撤回框架自己的格式化条目。Qoder 国际/CN 任一端仍被选择时，共享项目入口保持；全局 setup 沿用增量安装语义。
 
 GitHub Copilot 清理 `.copilot/`、`.github/skills/`、`.github/agents/`、`.github/prompts/`、`.github/instructions/` 和专属规则入口；`.github/`、工作流及其他仓库配置保留。共享 `.github` 若为未知目录链接，各策略均保持该路径并报告未完成清理。Claude Code 的 `CLAUDE.md` 入口移除，中心规则正文保留。MiniMax Code 的 `.minimax/` 目录归档移除；AGENTS.md 入口与 Codex、Cursor 共用，取消该工具时保留。目录清理纳入只读预览、revision 校验、备份和失败回滚；工具专属目录的外部软链接仅移除链接本身，目标不变。已停用工具的目录清理适用于所有冲突策略；可在结果的 `recovery/before/` 查找原目录。
 

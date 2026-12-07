@@ -4,8 +4,9 @@ import { safe } from './fs.mjs';
 import { scanOpenSpec } from './migrations/openspec-scan.mjs';
 import { SOURCE_ID, SOURCE_VERSION } from './migrations/openspec.mjs';
 import { moveRoadmapRow, readWorkspace, renderFeature, reserveFeature, table } from './migrations/workspace.mjs';
-import { conflict as blocked, digest, publicPlan, revisionOf, submitTransaction } from './feature-transaction.mjs';
-import { alignChange, defaultTargets, targetFor } from './openspec-align.mjs';
+import { conflict as blocked, digest, publicPlan, quoteArgument, revisionOf, submitTransaction } from './feature-transaction.mjs';
+import { alignChange, defaultTargets, titleFromProposal } from './openspec-align.mjs';
+import { maskMarkdownLines } from './spec-delta.mjs';
 import { inspectMetadata } from './migrations/openspec-metadata.mjs';
 
 const statePath = 'mai-specs/.mai-migration/state.json';
@@ -21,12 +22,7 @@ async function readBytes(root, relative) {
 }
 async function maybeBytes(root, relative) {
   try { return await readBytes(root, relative); }
-  catch (error) {
-    if (error.code === 'ENOENT' || error.message?.includes('ENOENT')) return null;
-    const info = await fs.lstat(path.join(root, relative)).catch(failure => failure.code === 'ENOENT' ? null : Promise.reject(failure));
-    if (!info) return null;
-    throw error;
-  }
+  catch (error) { if (error.code === 'ENOENT') return null; throw error; }
 }
 
 export async function loadMigrationState(root) {
@@ -36,6 +32,15 @@ export async function loadMigrationState(root) {
   try { state = JSON.parse(current.bytes.toString('utf8')); }
   catch { throw blocked(`迁移状态无法解析：${statePath}`); }
   if (state?.version !== 1 || !state.authority || !state.imports || !state.archives) throw blocked(`迁移状态与 Feature 记录不一致：${statePath}`);
+  const features = new Set();
+  for (const entry of Object.values(state.imports[SOURCE_ID] || {})) {
+    if (!entry || !/^mai-specs\/\d{3}-[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/.test(entry.featurePath) ||
+      !entry.files || Object.values(entry.files).some(file => !file || typeof file.sourceDigest !== 'string') ||
+      features.has(entry.featurePath)) {
+      throw blocked(`迁移状态中的 OpenSpec 映射无效或重复：${statePath}`);
+    }
+    features.add(entry.featurePath);
+  }
   return { state, bytes: current.bytes, mode: current.mode };
 }
 
@@ -43,19 +48,12 @@ function slugFor(id) {
   const slug = id.normalize('NFC').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 64);
   return /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(slug) ? slug : null;
 }
-function titleFrom(source, fallback) {
-  const heading = source?.match(/^#\s+(.+)$/m)?.[1]?.trim();
-  return heading && !heading.includes('\n') ? heading.slice(0, 80) : fallback;
-}
 function modeName(mode) {
   return mode === 'all' ? '整仓切换' : mode === 'change' ? '单变更导入' : '批量变更导入';
 }
-function quote(value) {
-  return /^[A-Za-z0-9_./:-]+$/.test(value) ? value : `'${value.replaceAll("'", "'\\''")}'`;
-}
 function commandFor(options, revision) {
-  const select = options.change ? `--change ${options.change}` : options.changes ? `--changes ${options.changes}` : options.active ? '--active' : '--all';
-  const project = options.project ? ` --project ${quote(options.project)}` : '';
+  const select = options.change ? `--change ${quoteArgument(options.change)}` : options.changes ? `--changes ${quoteArgument(options.changes)}` : options.active ? '--active' : '--all';
+  const project = options.project ? ` --project ${quoteArgument(options.project)}` : '';
   return `mai migrate openspec ${select} --revision ${revision}${project}`;
 }
 function fileAction(file, role, before, after, mode = 0o644) {
@@ -77,7 +75,7 @@ export async function planMigration(project, options) {
   const state = loaded.state;
   const mode = scan.selection.mode;
   const active = scan.members.filter(entry => entry.kind === 'directory' && entry.name !== 'archive').map(entry => entry.name);
-  if ((mode === 'active' || mode === 'changes') && !scan.selection.ids.length) {
+  if (!loaded.error && mode === 'active' && !scan.selection.ids.length && state.authority.owner !== 'mai') {
     return finish(root, options, { operation: 'batch', mode, selection: [], created: 0, reused: 0, authority: 'openspec', members: scan.members, items: [], actions: [], findings: [{ severity: 'info', message: '无可迁移项' }] });
   }
   if (state.authority.owner === 'mai' && mode !== 'all') findings.push({ severity: 'block', path: statePath, message: 'MAI 已接管现行规格，不能再从 OpenSpec 增量导入', hint: '后续变更直接在 MAI 工作区维护' });
@@ -90,6 +88,11 @@ export async function planMigration(project, options) {
     });
   }
   if (state.authority.sourceId && state.authority.sourceId !== SOURCE_ID) findings.push({ severity: 'block', path: statePath, message: `现行规格维护权属于 ${state.authority.sourceId}`, hint: '先解决维护权冲突' });
+  if (mode === 'all') {
+    for (const entry of scan.members.filter(member => member.kind === 'symlink')) {
+      findings.push({ severity: 'block', path: `openspec/changes/${entry.name}`, message: '整仓迁移无法读取软链接 change', hint: '核对该目录的来源后换成普通目录' });
+    }
+  }
   for (const id of scan.selection.ids) noteMetadata(scan, id, mode, findings);
   const names = workspace.names.filter(name => !name.startsWith('.'));
   const snapshot = { names, roadmap: workspace.roadmap, reserved: [] };
@@ -97,7 +100,7 @@ export async function planMigration(project, options) {
   const imports = structuredClone(state.imports);
   imports[SOURCE_ID] ||= {};
   const items = [];
-  for (const id of scan.selection.ids) items.push(await planChange({ root, workspace, state, imports, snapshot, scan, id, findings, actions, names }));
+  for (const id of scan.selection.ids) items.push(await planChange({ root, workspace, imports, snapshot, scan, id, findings, actions, names }));
   if (mode === 'all') {
     const seenArchive = new Set();
     for (const archive of archiveEntries(scan)) {
@@ -107,9 +110,16 @@ export async function planMigration(project, options) {
         continue;
       }
       seenArchive.add(archive.id);
-      items.push(await planChange({ root, workspace, state, imports, snapshot, scan, id: archive.id, sourcePath: archive.folder, fromArchive: true, findings, actions, names }));
+      const activePath = `openspec/changes/${archive.id}`;
+      const hasActive = active.includes(archive.id);
+      items.push(await planChange({
+        root, workspace, imports, snapshot, scan, id: archive.id, sourcePath: archive.folder, fromArchive: true,
+        formerPath: hasActive ? null : activePath,
+        slugId: hasActive ? `archive-${archive.folder.split('/').at(-1)}` : archive.id,
+        findings, actions, names,
+      }));
     }
-    planCutover({ scan, findings, imports, active });
+    planCutover({ scan, findings, imports });
   }
   const hasBlock = findings.some(item => item.severity === 'block');
   if (hasBlock) actions.length = 0;
@@ -146,20 +156,23 @@ function noteMetadata(scan, id, mode, findings, metadata = scan.metadata[id], fr
   if (metadata.retireCapabilities) findings.push({ severity: 'warning', id, message: '迁移保留能力文件，不因 retire_capabilities 删除规格' });
 }
 
-async function planChange({ root, workspace, state, imports, snapshot, scan, id, findings, actions, names, sourcePath = `openspec/changes/${id}`, fromArchive = false }) {
+async function planChange({ root, workspace, imports, snapshot, scan, id, findings, actions, names, sourcePath = `openspec/changes/${id}`, fromArchive = false, formerPath, slugId = id }) {
   if (fromArchive) noteMetadata(scan, id, 'all', findings, await archiveMetadata(root, scan, sourcePath), true, sourcePath);
-  const aliased = fromArchive ? importForChange(imports, id) : null;
-  const previous = aliased?.mapped || state.imports[SOURCE_ID]?.[sourcePath];
+  const group = imports[SOURCE_ID];
+  const previous = group[sourcePath] || (formerPath && group[formerPath]);
   const sourceFiles = scan.files.filter(file => file.path.startsWith(`${sourcePath}/`));
   const item = { id, sourcePath, decision: 'conflict', feature: previous?.featurePath || null, missing: [], nextTask: '沿用已导入任务，继续前核对当前代码。' };
-  const slug = slugFor(id);
+  const slug = slugFor(slugId);
   if (!slug) {
     findings.push({ severity: 'block', id, path: sourcePath, message: 'change ID 不能转换成 Feature slug', hint: '使用只含小写字母、数字和连字符的目录名' });
     return item;
   }
   if (previous) {
-    const reused = await reuseChange({ root, workspace, previous, sourceFiles, sourcePath, recordPath: aliased?.sourcePath || sourcePath, item, findings, actions, imports, names });
-    if (fromArchive && reused.decision !== 'conflict' && reused.feature) await settleDone(root, snapshot, reused.feature, actions);
+    const reused = await reuseChange({ root, workspace, previous, sourceFiles, sourcePath, item, findings, actions, imports, names });
+    if (fromArchive && reused.decision !== 'conflict') {
+      if (formerPath && group[formerPath] === previous) delete group[formerPath];
+      await settleDone(root, snapshot, reused.feature, actions);
+    }
     return reused;
   }
   let reserved;
@@ -188,7 +201,7 @@ async function planChange({ root, workspace, state, imports, snapshot, scan, id,
   item.nextTask = aligned.nextTask;
   const proposalText = inputs.find(file => file.relative === 'proposal.md')?.bytes.toString('utf8') || null;
   const rendered = await renderFeature({
-    FEATURE_ID: reserved.id, TITLE: table(titleFrom(proposalText, id)), PRIORITY: 'P1', PROFILE: workspace.profile,
+    FEATURE_ID: reserved.id, TITLE: table(titleFromProposal(proposalText).slice(0, 80) || id), PRIORITY: 'P1', PROFILE: workspace.profile,
     OWNER: '待填', TARGET_DATE: '待填', MODULES: table(sourcePath),
     SUMMARY: `从 OpenSpec 变更 ${id} 导入。`,
     BACKGROUND: `原路径 \`${sourcePath}\`。提案、设计和任务已对齐到 MAI 产物；差量保持待生效。`,
@@ -206,7 +219,7 @@ async function planChange({ root, workspace, state, imports, snapshot, scan, id,
   return item;
 }
 
-async function reuseChange({ root, workspace, previous, sourceFiles, sourcePath, recordPath = sourcePath, item, findings, actions, imports, names }) {
+async function reuseChange({ root, workspace, previous, sourceFiles, sourcePath, item, findings, actions, imports, names }) {
   item.feature = previous.featurePath;
   const featureName = item.feature.split('/').at(-1);
   if (!names.includes(featureName) || !workspace.roadmap.includes(`${featureName}/BRIEF.md`)) {
@@ -214,7 +227,9 @@ async function reuseChange({ root, workspace, previous, sourceFiles, sourcePath,
     return item;
   }
   const targets = targetsOf(workspace.layout);
-  const decision = await decideImport(root, previous, sourceFiles, sourcePath, targets);
+  const inputs = await loadInputs(root, sourceFiles, sourcePath);
+  const aligned = alignChange({ id: item.id, featureName, profile: workspace.profile, sourcePath, files: inputs, targets });
+  const { decision, writes } = await decideImport(root, previous, sourceFiles, sourcePath, aligned);
   item.decision = decision;
   if (decision === 'conflict') {
     const changed = sourceFiles.filter(file => previous.files[file.path.slice(sourcePath.length + 1)]?.sourceDigest !== file.sha256).map(file => file.path.slice(sourcePath.length + 1));
@@ -223,30 +238,30 @@ async function reuseChange({ root, workspace, previous, sourceFiles, sourcePath,
     findings.push({ severity: 'block', id: item.id, path: sourcePath, message: `源和目标都有独立修改，或已导入文件从源消失${detail ? `（${detail}）` : ''}`, hint: '若源的改动只是重复勾选或编辑，用 git 把这些源文件恢复到导入时的内容（进度保留在 MAI Feature 中），再重新预览；其他情况备份后把受管副本调成一致' });
     return item;
   }
-  const inputs = await loadInputs(root, sourceFiles, sourcePath);
-  const aligned = alignChange({ id: item.id, featureName, profile: workspace.profile, sourcePath, files: inputs, targets });
+  item.missing = aligned.missing;
+  item.nextTask = aligned.nextTask;
   for (const message of aligned.warnings) findings.push({ severity: 'warning', code: 'capability', id: item.id, message });
   if (decision === 'update') {
-    for (const output of aligned.outputs) {
-      const target = `${previous.featurePath}/${output.targetRel}`;
-      const before = await maybeBytes(root, target);
-      if (before?.bytes.equals(output.bytes)) continue;
-      actions.push(fileAction(target, 'content', before, output.bytes, before?.mode || 0o644));
-    }
+    actions.push(...writes);
     const briefPath = `${previous.featurePath}/BRIEF.md`;
     const brief = await maybeBytes(root, briefPath);
-    if (brief) {
+    if (brief && previous.files['tasks.md']?.sourceDigest !== sourceFiles.find(file => file.path === `${sourcePath}/tasks.md`)?.sha256) {
       const refreshed = refreshCurrentTask(brief.bytes.toString('utf8'), aligned.nextTask);
       if (refreshed !== brief.bytes.toString('utf8')) actions.push(fileAction(briefPath, 'index', brief, Buffer.from(refreshed), brief.mode));
     }
   }
-  imports[SOURCE_ID][recordPath] = mappingFor(decision, previous, inputs, aligned);
+  if (decision !== 'keep-target') await indexNewMaterials(root, previous, aligned, sourcePath, actions);
+  imports[SOURCE_ID][sourcePath] = decision === 'keep-target' ? previous : mappedFrom(item.feature, inputs, aligned);
   return item;
 }
 
 async function loadInputs(root, sourceFiles, sourcePath) {
   const inputs = [];
-  for (const file of sourceFiles) inputs.push({ relative: file.path.slice(sourcePath.length + 1), bytes: (await readBytes(root, file.path)).bytes });
+  for (const file of sourceFiles) {
+    const { bytes } = await readBytes(root, file.path);
+    if (digest(bytes) !== file.sha256) throw blocked(`源文件在扫描后发生变化：${file.path}。请重新预览。`);
+    inputs.push({ relative: file.path.slice(sourcePath.length + 1), bytes });
+  }
   return inputs;
 }
 function materialRows(entries, sourcePath) {
@@ -256,9 +271,25 @@ function materialRows(entries, sourcePath) {
     return `| [${table(entry.targetRel)}](${href}) | ${table(path.posix.extname(entry.targetRel).slice(1) || 'file')} | ${table(`${sourcePath}/${entry.sourceRel}`)} | 已对齐到 MAI 路径 | — | OpenSpec |`;
   }).join('\n');
 }
+async function indexNewMaterials(root, previous, aligned, sourcePath, actions) {
+  const registered = new Set(Object.values(previous.files).map(entry => entry.targetRel));
+  const indexPath = `${previous.featurePath}/context/_INDEX.md`;
+  const added = aligned.entries.filter(entry => entry.targetRel && !registered.has(entry.targetRel));
+  if (!added.length) return;
+  const before = await maybeBytes(root, indexPath);
+  const source = before?.bytes.toString('utf8') ?? '';
+  const rows = materialRows(added, sourcePath);
+  const tableEnd = source.match(/^\| 文件 \| 类型 \| 来源与原名 \|[^\r\n]*\r?\n(?:\|[^\r\n]*\r?\n)+/m);
+  const newline = source.includes('\r\n') ? '\r\n' : '\n';
+  const newRows = rows.replaceAll('\n', newline) + newline;
+  const end = tableEnd && tableEnd.index + tableEnd[0].length;
+  const next = end
+    ? source.slice(0, end) + newRows + source.slice(end)
+    : source + (source ? newline.repeat(2) : '') + ['## 本次补充的 OpenSpec 素材', '', '| 文件 | 类型 | 来源与原名 | 关键内容摘要 | 收集日期 | 派生自 |', '|---|---|---|---|---|---|', newRows].join(newline);
+  addText(actions, indexPath, before, next, 'index');
+}
 function refreshCurrentTask(brief, nextTask) {
-  if (!brief.includes('## 当前任务')) return brief;
-  return brief.replace(/## 当前任务\n\n[\s\S]*?(?=\n## |$)/, `## 当前任务\n\n${currentTaskText(nextTask)}`);
+  return brief.replace(/## 当前任务\n\n[\s\S]*?(?=\n## |$)/, section => migratedTaskSection(section) ? `## 当前任务\n\n${currentTaskText(nextTask)}` : section);
 }
 // 产物位置取自项目 Feature 布局契约（mai-specs/FEATURE_LAYOUT.json 或随包默认）。
 function targetsOf(layout) {
@@ -305,19 +336,8 @@ async function settleDone(root, snapshot, featurePath, actions) {
 function briefLinks(sourcePath, item, targets) {
   return `\n## 有效来源\n\n- 需求：[PRD](${encodeURI(targets.proposal)})\n- 任务：[技术方案中的任务分解](${encodeURI(targets.design)})\n- 设计：[技术方案](${encodeURI(targets.design)})\n- 来源：\`${sourcePath}\`（迁入后只读；任务勾选和设计变更只改 MAI Feature，不要同时修改该目录下的原文件）\n\n## 当前任务\n\n${currentTaskText(item.nextTask)}`;
 }
-function importForChange(imports, id) {
-  const group = imports[SOURCE_ID] || {};
-  const activePath = `openspec/changes/${id}`;
-  if (group[activePath]) return { sourcePath: activePath, mapped: group[activePath] };
-  for (const [sourcePath, mapped] of Object.entries(group)) {
-    if (!sourcePath.startsWith('openspec/changes/archive/')) continue;
-    const folder = sourcePath.split('/').at(-1);
-    if (folder === id || folder.replace(/^\d{4}-\d{2}-\d{2}-/, '') === id) return { sourcePath, mapped };
-  }
-  return null;
-}
 function archiveEntries(scan) {
-  const folders = [...new Set(scan.files.filter(file => file.path.startsWith('openspec/changes/archive/')).map(file => file.path.split('/').slice(0, 4).join('/')))].sort();
+  const folders = scan.directories.filter(dir => /^openspec\/changes\/archive\/[^/]+$/.test(dir)).sort();
   return folders.map(folder => {
     const name = folder.split('/').at(-1);
     return { folder, id: name.match(/^\d{4}-\d{2}-\d{2}-(.+)$/)?.[1] || name };
@@ -330,35 +350,20 @@ async function archiveMetadata(root, scan, folder) {
 }
 function mappedFrom(feature, inputs, aligned) {
   const bySource = new Map(aligned.entries.map(entry => [entry.sourceRel, entry]));
-  const mappedFiles = {};
+  const mappedFiles = Object.create(null);
   for (const input of inputs) {
     const entry = bySource.get(input.relative);
     mappedFiles[input.relative] = { targetRel: entry?.targetRel || null, sourceDigest: digest(input.bytes), targetDigest: entry?.bytes ? digest(entry.bytes) : null };
   }
-  return { featurePath: feature, files: mappedFiles };
-}
-function mappingFor(decision, previous, inputs, aligned) {
-  const mapped = mappedFrom(previous.featurePath, inputs, aligned);
-  if (decision !== 'keep-target') return mapped;
-  for (const [relative, value] of Object.entries(mapped.files)) {
-    const recorded = previous.files[relative];
-    if (!recorded) continue;
-    value.targetRel = recorded.targetRel;
-    if (recorded.targetDigest) value.targetDigest = recorded.targetDigest;
-  }
-  return mapped;
+  const outputs = Object.fromEntries(aligned.outputs.map(output => [output.targetRel, digest(output.bytes)]));
+  return { featurePath: feature, files: mappedFiles, outputs };
 }
 function markdownLinks(text) {
   const lines = text.split(/\r?\n/);
-  let fence = null;
+  const mask = maskMarkdownLines(lines);
   const found = [];
-  for (const line of lines) {
-    if (fence) {
-      if (new RegExp(`^ {0,3}${fence[0]}{${fence.length},}\\s*$`).test(line)) fence = null;
-      continue;
-    }
-    const opened = line.match(/^ {0,3}(`{3,}|~{3,})/);
-    if (opened) { fence = opened[1]; continue; }
+  for (const [index, line] of lines.entries()) {
+    if (mask[index]) continue;
     for (const match of line.matchAll(/!?\[[^\]]*]\(([^)]+)\)/g)) {
       let target = match[1].trim();
       if (target.startsWith('<') && target.endsWith('>')) target = target.slice(1, -1).trim();
@@ -403,54 +408,34 @@ function linkSection(notes) {
   if (!notes.length) return '';
   return `\n## 相对引用\n\n${notes.map(note => `- \`${note.from}\` 中的 \`${note.href}\`：${note.hint}`).join('\n')}\n`;
 }
-async function decideImport(root, previous, sourceFiles, sourcePath, targets) {
+async function decideImport(root, previous, sourceFiles, sourcePath, aligned) {
   const bySource = new Map(sourceFiles.map(file => [file.path.slice(sourcePath.length + 1), file]));
-  for (const relative of Object.keys(previous.files)) if (!bySource.has(relative)) return 'conflict';
-  let sourceSame = true, targetSameAsBase = true, targetSameAsSource = true;
-  for (const [relative, current] of bySource) {
-    const recorded = previous.files[relative];
-    if (recorded && !recorded.targetRel) {
-      if (current.sha256 !== recorded.sourceDigest) sourceSame = false;
-      continue;
-    }
-    if (!recorded) {
-      // 导入后新增的源文件：合并进 PRD/技术方案的类别随其他文件一并核对，独立文件只在目标处没有同名文件时作为新增。
-      const added = targetFor(relative, targets);
-      sourceSame = false; targetSameAsSource = false;
-      if (added && added !== targets.proposal && added !== targets.design && await maybeBytes(root, `${previous.featurePath}/${added}`)) return 'conflict';
-      continue;
-    }
-    const target = await maybeBytes(root, `${previous.featurePath}/${recorded.targetRel}`);
-    if (current.sha256 !== recorded.sourceDigest) sourceSame = false;
-    if (!target || digest(target.bytes) !== recorded.targetDigest) targetSameAsBase = false;
-    if (!target || digest(target.bytes) !== current.sha256) targetSameAsSource = false;
+  if (Object.keys(previous.files).some(relative => !bySource.has(relative))) return { decision: 'conflict' };
+  if ([...bySource].every(([relative, file]) => previous.files[relative]?.sourceDigest === file.sha256)) return { decision: 'keep-target' };
+  // Version 1 records from earlier builds only have per-source baselines.
+  const baselines = new Map(Object.entries(previous.outputs || {}));
+  for (const entry of Object.values(previous.files)) {
+    if (entry.targetDigest && !baselines.has(entry.targetRel)) baselines.set(entry.targetRel, entry.targetDigest);
   }
-  if (sourceSame) return 'keep-target';
-  if (targetSameAsSource) return 'adopt-equal';
-  if (targetSameAsBase) return 'update';
-  return 'conflict';
+  const writes = [];
+  for (const output of aligned.outputs) {
+    const target = `${previous.featurePath}/${output.targetRel}`;
+    const before = await maybeBytes(root, target);
+    const baseline = baselines.get(output.targetRel);
+    if (baseline && (!before || digest(before.bytes) !== baseline)) return { decision: 'conflict' };
+    if (before?.bytes.equals(output.bytes)) continue;
+    if (!baseline && before) return { decision: 'conflict' };
+    writes.push(fileAction(target, 'content', before, output.bytes, before?.mode || 0o644));
+  }
+  return { decision: writes.length ? 'update' : 'adopt-equal', writes };
 }
 
-function planCutover({ scan, findings, imports, active }) {
+function planCutover({ scan, findings, imports }) {
+  const directories = new Set(scan.directories);
   for (const sourcePath of Object.keys(imports[SOURCE_ID] || {})) {
-    const id = changeIdFromSource(sourcePath);
-    if (active.includes(id) || archivedChange(scan, id)) continue;
+    if (directories.has(sourcePath)) continue;
     findings.push({ severity: 'block', path: sourcePath, message: '活动映射对应的 change 已不在活动目录或归档历史中', hint: '确认本地改动后处置旧活动记录，再重新预览' });
   }
-}
-function changeIdFromSource(sourcePath) {
-  const parts = sourcePath.split('/');
-  const name = parts.at(-1);
-  if (parts[2] === 'archive') return name.match(/^\d{4}-\d{2}-\d{2}-(.+)$/)?.[1] || name;
-  return parts[2];
-}
-function archivedChange(scan, id) {
-  return scan.directories.some(dir => {
-    const parts = dir.split('/');
-    if (parts.length !== 4 || parts.slice(0, 3).join('/') !== 'openspec/changes/archive') return false;
-    const folder = parts[3];
-    return folder === id || folder.replace(/^\d{4}-\d{2}-\d{2}-/, '') === id;
-  });
 }
 function finish(root, options, plan) {
   const blocking = plan.findings.filter(item => item.severity === 'block');
@@ -499,4 +484,3 @@ export function presentMigration(plan) {
   if (plan.applied !== undefined) return plan;
   return { ...publicPlan(plan), messages: plan.messages, submit: plan.submit, items: plan.items };
 }
-

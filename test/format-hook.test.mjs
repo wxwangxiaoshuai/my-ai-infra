@@ -12,7 +12,7 @@ import { PACKAGE, setup } from '../src/store.mjs';
 import { json, readJSON, write } from '../src/fs.mjs';
 
 const exec = promisify(execFile);
-const chosen = { version: 1, tools: ['codex', 'claudecode', 'cursor', 'copilot', 'mcode'], skills: ['my-review-code'] };
+const chosen = { version: 1, tools: Object.keys(FORMAT_CONFIGS), skills: ['my-review-code'] };
 async function fixture(t) {
   const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'mai-format-')));
   t.after(() => fs.rm(root, { recursive: true, force: true }));
@@ -33,7 +33,9 @@ function hook(command, cwd, event = {}) {
     child.stdin.end(JSON.stringify(event));
   });
 }
-const handlers = (data, spec) => (data.hooks?.[spec.event] || []).flatMap(item => spec.grouped ? item.hooks : [item]);
+const handlers = (data, spec) => spec.named
+  ? Object.values(data).flatMap(group => Array.isArray(group?.[spec.event]) ? group[spec.event] : [])
+  : (data.hooks?.[spec.event] || []).flatMap(item => spec.grouped ? item.hooks : [item]);
 
 test('format detection is root-only, read-only and needs explicit formatting configuration', async t => {
   const { project } = await fixture(t);
@@ -99,7 +101,9 @@ test('init registers every supported host, keeps user settings, executes from th
   const originals = {};
   for (const [tool, spec] of Object.entries(FORMAT_CONFIGS)) {
     const user = { type: 'command', command: 'echo user-owned' };
-    originals[tool] = { customSetting: tool, hooks: { [spec.event]: [spec.grouped ? { hooks: [user] } : user] }, ...(spec.version ? { version: 1 } : {}) };
+    originals[tool] = spec.named
+      ? { 'user-hook': { [spec.event]: [user] } }
+      : { customSetting: spec.path, hooks: { [spec.event]: [spec.grouped ? { hooks: [user] } : user] }, ...(spec.version ? { version: 1 } : {}) };
     await write(project, spec.path, json(originals[tool]));
   }
   const preview = publicPlan(await plan(home, project, chosen));
@@ -112,7 +116,7 @@ test('init registers every supported host, keeps user settings, executes from th
   assert.ok(result.discovery.every(item => !item.hostVerified));
   for (const [tool, spec] of Object.entries(FORMAT_CONFIGS)) {
     const settings = await readJSON(project, spec.path);
-    assert.equal(settings.customSetting, tool);
+    if (!spec.named) assert.equal(settings.customSetting, spec.path);
     assert.equal(handlers(settings, spec).filter(item => item.command === 'echo user-owned').length, 1);
     const entry = handlers(settings, spec).find(item => item.command.endsWith(' --my-ai-infra-format'));
     const execution = await hook(entry.command, root, { cwd: '/untrusted-payload-path' });
@@ -133,7 +137,8 @@ test('init registers every supported host, keeps user settings, executes from th
   await apply(home, project);
   for (const [tool, current] of Object.entries(FORMAT_CONFIGS)) {
     const remaining = await readJSON(project, current.path);
-    assert.equal(remaining.customSetting, tool);
+    if (current.named) assert.equal(remaining[current.named], undefined);
+    else assert.equal(remaining.customSetting, current.path);
     assert.equal(handlers(remaining, current).length, 1);
   }
 });
@@ -207,7 +212,7 @@ test('runtime skips absent tools, recursive events and concurrent executions, an
   await write(project, '.prettierrc', '{}');
   await write(project, 'scripts/format.sh', 'exit 0');
   assert.equal((await runFormatting(project, { env: { PATH: '' } })).status, 'skipped');
-  for (const event of [{ permission_mode: 'plan' }, { stop_hook_active: true }, { loop_count: 1 }, { agent_id: 'subagent' }, { status: 'error' }]) assert.equal((await runFormatting(project, { event })).status, 'skipped');
+  for (const event of [{ permission_mode: 'plan' }, { stop_hook_active: true }, { loop_count: 1 }, { continuationActive: true }, { executionNum: 1 }, { fullyIdle: false }, { error: 'failed' }, { terminationReason: 'USER_CANCELED' }, { terminationReason: 'ERROR' }, { agent_id: 'subagent' }, { status: 'error' }]) assert.equal((await runFormatting(project, { event })).status, 'skipped');
   await script(project, 'setTimeout(() => {}, 500);\n');
   const pending = runFormatting(project);
   for (let i = 0; i < 100; i++) {

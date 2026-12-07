@@ -1,0 +1,69 @@
+{
+  "collectedAt": "2026-12-04T11:30:00+08:00",
+  "repository": {
+    "package": "@easyuseai/my-ai-infra",
+    "version": "0.0.16-beta.2",
+    "commit": "d7ee441c062ddf1b2e80796d189fe23ab554304d",
+    "branch": "main",
+    "nodeVersion": "v24.12.0"
+  },
+  "antigravitySurfaces": {
+    "app": {
+      "latestVersion": "v2.38.0",
+      "releaseDate": "2026-12-03",
+      "globalAgentsSkillsIntroducedIn": "v2.36.0"
+    },
+    "cli": {
+      "latestVersion": "v1.5.16",
+      "releaseDate": "2026-11-24",
+      "globalAgentsSkillsIntroducedIn": "v1.5.16",
+      "installedLocally": false
+    },
+    "ide": {
+      "latestVersion": "v2.9.0",
+      "releaseDate": "2026-11-25"
+    },
+    "ideExtensions": {
+      "latestVersion": "v1.14.0",
+      "releaseDate": "2026-11-30"
+    },
+    "sdk": {
+      "latestVersion": "v0.1.24",
+      "releaseDate": "2026-11-16"
+    }
+  },
+  "officialDocsChecked": [
+    "https://antigravity.google/llms.txt",
+    "https://antigravity.google/docs/changelog.md",
+    "https://antigravity.google/docs/customization-discovery.md",
+    "https://antigravity.google/docs/rules.md",
+    "https://antigravity.google/docs/skills.md",
+    "https://antigravity.google/docs/subagents.md",
+    "https://antigravity.google/docs/hooks.md",
+    "https://antigravity.google/docs/mcp.md",
+    "https://antigravity.google/docs/plugins.md",
+    "https://antigravity.google/docs/build-plugins.md",
+    "https://antigravity.google/docs/slash-commands.md",
+    "https://antigravity.google/docs/cli/using.md",
+    "https://antigravity.google/docs/cli/commands/agents.md"
+  ],
+  "localObservations": {
+    "surface": "Antigravity App (active session in repository workspace)",
+    "rootAgentsSymlinkLoaded": true,
+    "workspaceSkillsLoaded": true,
+    "globalDotAgentsSkillsLoaded": true,
+    "workspaceNeutralAgentsLoadedVerbatim": true,
+    "builtinSkillsAudit": {
+      "count": 16,
+      "maxBytes": 12305,
+      "maxLines": 221,
+      "allUnder24KBAnd800Lines": true,
+      "workflowSkillsWithDisableModelInvocation": [
+        "my-auto-design",
+        "my-auto-feature",
+        "my-init-repo-memory",
+        "my-simple-feature"
+      ]
+    }
+  }
+}

@@ -1,10 +1,5 @@
-import fs from 'node:fs/promises';
-import path from 'node:path';
-import { scanOpenSpec } from './openspec-scan.mjs';
-
 export const SOURCE_ID = 'openspec';
 export const SOURCE_VERSION = 1;
-export const scopes = ['change', 'changes', 'active', 'all'];
 
 export function migrationHelp(source) {
   if (!source) return `mai migrate <来源> [--project PATH]

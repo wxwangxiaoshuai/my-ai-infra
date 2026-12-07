@@ -1,7 +1,6 @@
 import path from 'node:path';
 import { conflict } from '../feature-transaction.mjs';
 
-
 // Selection is validated independently of the filesystem; callers must still
 // compare every selected ID against the current active directory snapshot.
 export function selectChanges(options, activeIds) {

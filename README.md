@@ -9,14 +9,14 @@
 
 my-ai-infra 汲取开源社区在规格驱动开发（SDD）与 Agent 工作流上的实践，将需求、设计、评审、编码与验收串成一条清晰的交付路径。围绕中文开发者的需求表达、技术设计与评审习惯深度调优内置 Skill，简单接入现有项目，让开发偏好与可复用资产随实践持续积累。
 
-支持 **Codex · Claude Code · Cursor · GitHub Copilot · MiniMax Code**。
+当前版本支持 **Codex · Claude Code · Cursor · GitHub Copilot · MiniMax Code · Qoder CLI / CN · DeepSeek Harness · Antigravity**。Qoder 与 DeepSeek 的能力范围与验收说明见 [接入说明](docs/qoder-deepseek.md)。
 
 ## 少一点配置，多一点交付
 
 - **轻量接入**：一条命令初始化，CLI 与本地 Web 工作台随手切换；运行时无第三方 npm 依赖。
 - **规格驱动**：从需求到验收，以明确规格和评审支撑交付；按任务规模裁剪流程。
 - **持续进化**：记住长期开发偏好，沉淀自己的 Skill，在后续项目中复用有效经验。
-- **一份资产，多种工具**：Skill、Agent 等统一维护，通过软链连接工具入口；同步前可预览，冲突有备份。
+- **一份资产，多种工具**：Skill、Agent 等统一维护，优先通过软链连接工具入口，受限格式由同源生成；同步前可预览，冲突有备份。
 
 ## 快速开始
 
@@ -75,7 +75,7 @@ mai catalog
 | [my-create-feature](assets/skills/my-create-feature/SKILL.md) | 建立需求上下文 | 收拢目标、素材与约束，创建统一的需求工作区 |
 | [my-create-prd](assets/skills/my-create-prd/SKILL.md) | 编写产品规格 | 串联用户故事、业务流程与验收标准，按需补充交互、文案与原型 |
 | [my-create-design](assets/skills/my-create-design/SKILL.md) | 设计技术方案 | 以 MVP 为默认，拆出可执行任务，并默认生成 HTML 审阅版 |
-| [my-render-design-html](assets/skills/my-render-design-html/SKILL.md) | 生成技术方案 HTML 审阅版 | 从已有 Markdown 提炼架构、数据流程和核心代码，保存为同目录同名 HTML |
+| [my-render-design-html](assets/skills/my-render-design-html/SKILL.md) | 生成技术方案 HTML 审阅版 | 首次探测并外链 `mai-specs/_design/` 宿主设计规范与公共基座，支持多版式与国内图表库按需加载 |
 | [my-review-design](assets/skills/my-review-design/SKILL.md) | 评审技术方案 | 同时检查遗漏与过度设计，验证关键假设，给出可执行的取舍建议 |
 | [my-create-test-plan](assets/skills/my-create-test-plan/SKILL.md) | 规划与执行业务验证 | 从真实用户旅程补齐验收缺口，区分测试计划与实际通过证据 |
 | [my-implement-code](assets/skills/my-implement-code/SKILL.md) | 按规格实现代码 | 遵循项目约定，逐步实现与验证，遇到设计冲突先对齐 |

@@ -29,7 +29,7 @@ test('default setup and CLI init install both review roles; sync can select eith
   for (const role of roles) {
     for (const tool of allTools) {
       await fs.access(path.join(project, AGENT_TOOLS[tool], agentFilename(tool, role.name)));
-      await fs.access(path.join(toolHome, GLOBAL_AGENT_TOOLS[tool], agentFilename(tool, role.name)));
+      if (GLOBAL_AGENT_TOOLS[tool]) await fs.access(path.join(toolHome, GLOBAL_AGENT_TOOLS[tool], agentFilename(tool, role.name)));
     }
   }
   for (const selected of roles) {
@@ -80,11 +80,16 @@ for (const { name, skill } of roles) {
     assert.equal(await fs.readFile(dependency, 'utf8'), await fs.readFile(new URL(`../assets/skills/${skill}/SKILL.md`, import.meta.url), 'utf8'));
     if (tool === 'claudecode') assert.ok(text.includes(`skills: ["${skill}"]`));
     if (tool === 'copilot') assert.ok(text.includes('include-custom-instructions: true'));
-    assert.ok(!/^model[: =]|^sandbox_mode|^permissionMode/m.test(text));
+    if (tool === 'qoder' || tool === 'qodercn') {
+      assert.match(text, /^model: inherit$/m);
+      assert.ok(text.includes(`skills: ["${skill}"]`));
+      assert.ok((await fs.lstat(file)).isFile());
+    } else assert.ok(!/^model[: =]/m.test(text));
+    assert.ok(!/^sandbox_mode|^permissionMode/m.test(text));
     return text;
   }
 
-  test(name + ': roles render to four native formats with working Skill references and survive project relocation', async t => {
+  test(name + ': roles render to all native formats with working Skill references and survive project relocation', async t => {
     const { root, project, home } = await fixture(t);
     const preview = await plan(home, project, chosen());
     assert.deepEqual(preview.agents, [name]);
@@ -195,7 +200,14 @@ for (const { name, skill } of roles) {
   test(name + ': Agent metadata rejects missing dependencies, traversal and unregistered placeholders', async t => {
     const { project, home, root } = await fixture(t);
     const role = (await agentCatalog(home)).find(agent => agent.name === name);
-    for (const text of [role.content.replace(name, '../escape'), role.content.replace(JSON.stringify([skill]), '[]'), role.content.replace(`{{SKILL:${skill}}}`, '{{SKILL:missing}}')]) assert.throws(() => parseAgent(text, name));
+    const legacy = role.content.replace(`../skills/${skill}/SKILL.md`, `{{SKILL:${skill}}}`);
+    assert.equal(parseAgent(legacy, name).name, name);
+    for (const text of [
+      role.content.replace(name, '../escape'),
+      role.content.replace(JSON.stringify([skill]), '[]'),
+      role.content.replace(`../skills/${skill}/SKILL.md`, '../skills/missing/SKILL.md'),
+      legacy.replace(`{{SKILL:${skill}}}`, '{{SKILL:missing}}'),
+    ]) assert.throws(() => parseAgent(text, name));
     assert.throws(() => renderAgent(role, 'unknown', () => ''), /Unsupported/);
     await fs.mkdir(path.join(project, '.codex'));
     await fs.symlink(root, path.join(project, '.codex/agents'));

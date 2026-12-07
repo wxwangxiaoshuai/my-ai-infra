@@ -131,7 +131,20 @@ function execute(executable, args, root, env, timeout) {
 }
 
 export async function runFormatting(project, { event = {}, env = process.env, timeout = 20000 } = {}) {
-  if (env.MAI_FORMAT_RUNNING === '1' || event.permission_mode === 'plan' || event.stop_hook_active || event.loop_count > 0 || event.agent_id || event.agentId || ['error', 'aborted'].includes(event.status)) return { status: 'skipped', reason: '规划模式或非主任务首次正常结束' };
+  if (
+    env.MAI_FORMAT_RUNNING === '1'
+    || event.permission_mode === 'plan'
+    || event.stop_hook_active
+    || event.loop_count > 0
+    || event.continuationActive
+    || event.executionNum > 0
+    || event.fullyIdle === false
+    || Boolean(event.error)
+    || (event.terminationReason && event.terminationReason !== 'NO_TOOL_CALL')
+    || event.agent_id
+    || event.agentId
+    || ['error', 'aborted'].includes(event.status)
+  ) return { status: 'skipped', reason: '规划模式或非主任务首次正常结束' };
   const root = await fs.realpath(project);
   const detected = await detectFormatting(root);
   if (detected.status !== 'ready') return { status: 'skipped', reason: detected.status };

@@ -78,17 +78,29 @@ W-01：保留旧项目模板的 PRD 字段及批注，在无 PRD 场景分别执
 
 ## 技术方案 HTML 审阅版
 
-在隔离目录验证 `my-create-design` 的默认交接及 [my-render-design-html](../assets/skills/my-render-design-html/SKILL.md) 的独立调用，对照 Markdown 与浏览器中实际呈现的页面。
+在隔离目录验证 `my-create-design` 的默认交接及 [my-render-design-html](../assets/skills/my-render-design-html/SKILL.md) 的独立调用，对照 Markdown、`mai-specs/_design/` 基座与浏览器 `file://` 实际呈现的页面。
 
 | 输入 | 可观察结果 |
 |---|---|
-| 直接调用或经工作流调用 `my-create-design` 新建方案，再用自定义路径修订方案 | Markdown 和附录写完后，同次设计交付生成或刷新实际同名 HTML。简版和标准版均无需另行请求。 |
-| 明确只要 Markdown、只读复用，或部分安装缺少渲染 Skill | 只要 Markdown 和只读复用均跳过转换。部分安装保留 Markdown 交付，说明 HTML 缺失。 |
-| 完整方案、自定义文件名、链接的代码附录和含主外键的数据库设计 | 同目录同名 HTML；首屏为内联 SVG，ER 图覆盖实体、关系和中文字段含义，能读到高亮的变更目录和核心代码。正文省略规格编号、验证与外链指代。 |
-| 简版方案，只有局部函数或样式变更 | 页面保留首屏 SVG 和实际变更，跳过无关数据表与 UML；没有推测出的文件或接口。 |
-| 刷新已生成的页面，另测试手写 HTML 或软链接占用输出路径 | 生成页可刷新，冲突文件保留；Markdown、附录、源码及工作区状态均保持原样。 |
+| 含前端设计规范或 CSS Token 的项目首次调用，随后再转换新方案（期间手工微调 `project-theme.css`） | 首次探测不超过 5 个候选文件，生成 `mai-specs/_design/review-base.css`、`review-runtime.js`、`project-theme.json`（`mode: "detected"`）与 `project-theme.css`；二次调用直接读取 `project-theme.json` 外链复用，不重扫仓库且保留手工微调。 |
+| 纯后端/CLI 无前端规范的项目首次调用 | `project-theme.json` 记录 `mode: "fallback"`，落入中性工程默认主题，后续调用直接复用。 |
+| 完整方案、自定义 `FEATURE_LAYOUT.json` 路径、代码附录、含主外键的数据库设计及真实定量指标 | 输出同目录同名精简 HTML（经典外链相对路径计算准确，内联样式/脚本 ≤ 30 行）；按方案特征选用 `editorial / sidebar / pipeline / bento` 版式与定制首屏内联 SVG，ER 图覆盖实体关系与中文字段含义，`data-echarts` 图表与数据折叠表正常呈现。 |
+| 无定量指标的简版方案，只有局部函数或配置变更 | 页面保留定制首屏 SVG、精确变更文件清单与核心代码，省略无关 ER/UML 与 `data-echarts` 容器，不挂载 ECharts 脚本、不编造虚构数值图表。 |
+| 刷新已生成的页面，另测试手写 HTML、无归属主题配置或软链接占用输出路径 | 含 `data-generated-by="my-render-design-html"` 的旧页可刷新；手写文件与软链接保留现场并报告冲突；源 Markdown、附录、宿主源码及工作区状态保持原样。 |
 
-本地打开样例检查图表与代码。切换浅色、深色及窄屏，确认页面和图表可读。阻断 CDN 后检查首屏、图注、图源和代码回退。
+本地 `file://` 打开样例检查图表、代码复制、放大灯箱、切换浅/深色与窄屏（1440px / 390px 零横向溢出，零 `fonts.googleapis.com` 请求）。阻断外部 CDN 后确认顶部展示离线提示条且所有原始图源与图表数据表自动展开。
+
+## PRD 静态 HTML 高保真原型与克制文案
+
+适用资产：`assets/skills/my-create-prd/SKILL.md`、[交互、文案与静态原型规范](../assets/skills/my-create-prd/references/interaction-and-copy.md) 及 standard / simple PRD 模板。在隔离项目中验证单文件按需加载、基线沉淀复用、视觉还原与文案减法。
+
+| 场景 | 可观察预期与证据 |
+|---|---|
+| 纯后端接口需求，或无界面改动的纯文案微调 | 纯后端不读取 `interaction-and-copy.md`；无界面改动的纯文案微调输出精确文案表，免建原型 |
+| 含前端模块与设计规范/系统截图的项目，首次涉及界面改动（无现成视觉稿） | 一次读取 `interaction-and-copy.md`，按最短路径提取宿主规范、token、相近外壳与截图；产出 `prototype/index.html` 高保真静态原型（可切换默认/加载/空/错误/确认态，无字符画线框），并沉淀 `mai-specs/_ui/base.css` 与自包含的 `mai-specs/_ui/PROTOTYPE_BASELINE.md` |
+| 同一项目第二个涉及界面改动的 Feature | 直接读取复用 `mai-specs/_ui/PROTOTYPE_BASELINE.md` 与 `base.css` 快速产出风格一致的静态原型，免于重复全仓扫描前端源码与重复阅读参考规范 |
+| 无既有前端或设计规范的项目，新增配置抽屉或列表页 | 采用中性克制基线生成静态 HTML 原型并沉淀 `_ui` 基线；无渐变横幅、发光毛玻璃、Emoji 点缀、凑数统计卡片，无多余描述、副标题与显而易见的气泡 tip；原型文字与 PRD 文案表逐字一致 |
+| 自定义 `FEATURE_LAYOUT.json` 中 `prd` 路径，随后增量修订已有 PRD 与原型 | 原型跟随 `prd` 实际所在目录的 `prototype/`，避开已登记产物 basename；增量修订同步更新 PRD 文案表与静态原型文字，保留人工批注且通过 `validate-feature.mjs` 检查 |
 
 ## 仓库记忆初始化
 

@@ -14,10 +14,11 @@ import { terminalUI } from './terminal.mjs';
 import { migrationHelp } from './migrations/openspec.mjs';
 import { planMigration, presentMigration, submitMigration } from './feature-migration.mjs';
 import { planRecovery, submitRecovery } from './feature-transaction.mjs';
+import { TOOL_LABELS, canonicalTool } from './tool-adapters.mjs';
 
 const HELP = `my-ai-infra · 个人 AI Coding / SDD 工具
 
-mai setup [--tools codex,claudecode,cursor,copilot,mcode]
+mai setup [--tools codex,claudecode,cursor,copilot,mcode,qoder,qodercn,dsh,antigravity]
 mai init [--project PATH] [--tools ...] [--dry-run]
 mai plan [--project PATH] [--tools ...]
 mai sync [--project PATH] [--tools ...] [--dry-run]
@@ -37,8 +38,8 @@ mai memory recall --scene SCENE [--project PATH] [--query TEXT] [--budget 2400]
 mai memory put --file entry.md --revision HASH [--project PATH] [--scope project|global]
 mai memory save --file memory.md --revision HASH [--project PATH] [--scope project|global]
 mai memory delete ID --revision HASH [--project PATH] [--scope project|global]
-mai migrate openspec (--change ID | --changes ID ID... | --active | --all) (--dry-run | --revision HASH)
-mai migrate recover (--dry-run | --revision HASH)
+mai migrate openspec (--change ID | --changes ID ID... | --active | --all) (--dry-run | --revision HASH) [--project PATH]
+mai migrate recover (--dry-run | --revision HASH) [--project PATH]
 
 mai 与 my-ai-infra 共用全部命令和选项。
 --home PATH   指定个人资产库（或 MY_AI_INFRA_HOME）
@@ -71,15 +72,14 @@ function parse(args) {
   return { positionals, options };
 }
 const csv = text => text.split(',').map(t => t.trim()).filter(Boolean);
-const aliases = tools => tools.map(t => ({ claude: 'claudecode', 'claude-code': 'claudecode', 'github-copilot': 'copilot', minimax: 'mcode', 'minimax-code': 'mcode' })[t] || t);
+const aliases = tools => tools.map(canonicalTool);
 
 async function preferences(base, options, interactive) {
   const result = { ...base };
   if (options.tools) result.tools = aliases(csv(options.tools));
   if (interactive && !options.yes && stdin.isTTY && stdout.isTTY) {
     if (!options.tools) {
-      const labels = { codex: 'Codex', claudecode: 'Claude Code', cursor: 'Cursor', copilot: 'GitHub Copilot', mcode: 'MiniMax Code' };
-      result.tools = await selectMany({ title: '选择 AI Coding 工具（可多选）', choices: Object.keys(TOOLS).map(value => ({ value, label: labels[value] })), selected: aliases(base.tools) });
+      result.tools = await selectMany({ title: '选择 AI Coding 工具（可多选）', choices: Object.keys(TOOLS).map(value => ({ value, label: TOOL_LABELS[value] })), selected: aliases(base.tools) });
     }
   }
   if (options.skills) result.skills = csv(options.skills);
@@ -102,39 +102,36 @@ function emit(payload, plan, completion) {
   const empty = (plan.messages || []).some(message => message === '无可迁移项' || message.includes('无须恢复'));
   if (!plan.canApply && !empty) process.exitCode = 2;
 }
-async function workspaceCommand(command, positionals, options, args) {
+async function workspaceCommand(positionals, options, args) {
   once(args);
-  for (const key of Object.keys(options)) if (['home', 'yes', 'conflict', 'tools', 'skills'].includes(key)) throw Error(`Option --${key} is not supported by ${command}`);
+  const sub = positionals[1];
+  const common = ['project', 'dry-run', 'revision'];
+  const allowed = ['help', ...(sub === 'openspec' ? [...common, 'change', 'changes', 'active', 'all'] : sub === 'recover' ? common : [])];
+  for (const key of Object.keys(options)) if (!allowed.includes(key)) throw Error(`Option --${key} is not supported by migrate${sub ? ` ${sub}` : ''}`);
   const project = options.project || process.cwd();
-  if (options.help && positionals[1] === 'openspec') { console.log(migrationHelp('openspec')); return; }
-  if (options.help && positionals[1] === 'recover') { console.log('mai migrate recover (--dry-run | --revision HASH) [--project PATH]\n无事务时说明无须恢复。缺少 --dry-run 和 --revision 时只显示用法。'); return; }
-  if (options.help || positionals.length < 2) { console.log(migrationHelp(positionals[1])); if (!options.help) process.exitCode = 1; return; }
-  if (!options.help && command === 'migrate' && typeof options.changes === 'string' && positionals.length > 2) {
+  if (options.help && sub === 'recover') { console.log('mai migrate recover (--dry-run | --revision HASH) [--project PATH]\n无事务时说明无须恢复。'); return; }
+  if (options.help || !sub || !['openspec', 'recover'].includes(sub)) { console.log(migrationHelp(sub)); if (!options.help) process.exitCode = 1; return; }
+  if (sub === 'openspec' && typeof options.changes === 'string' && positionals.length > 2) {
     options.changes = [options.changes, ...positionals.splice(2)].join(',');
   }
   if (positionals.length !== 2) throw Error('迁移命令只接受一个来源。使用 mai migrate --help');
-  if (positionals[1] === 'recover') {
+  if (sub === 'recover') {
     if (!options['dry-run'] && !options.revision) throw Error('恢复需要 --dry-run 或本次预览的 --revision');
     if (options['dry-run'] && options.revision) throw Error('--dry-run 与 --revision 不能同时使用');
     const root = await fs.realpath(project);
-    const plan = await planRecovery(root);
-    if (options['dry-run']) { emit(plan, plan); return; }
-    emit(await submitRecovery(root, options.revision), plan);
+    const result = options['dry-run'] ? await planRecovery(root, options.project) : await submitRecovery(root, options.revision);
+    emit(result, result);
     return;
   }
-  if (positionals[1] !== 'openspec') { console.log(migrationHelp(positionals[1])); process.exitCode = 1; return; }
   if (!options['dry-run'] && !options.revision) throw Error('迁移需要 --dry-run 或本次预览的 --revision');
   if (options['dry-run'] && options.revision) throw Error('--dry-run 与 --revision 不能同时使用');
-  const request = { ...options, project: options.project };
-  const plan = await planMigration(project, request);
-  if (options['dry-run']) { emit(presentMigration(plan), plan); return; }
-  const result = await submitMigration(project, request, options.revision);
+  const result = options['dry-run'] ? await planMigration(project, options) : await submitMigration(project, options, options.revision);
   emit(presentMigration(result), result, result.applied ? result.completion : null);
 }
 export async function main(args = process.argv.slice(2)) {
   const { positionals, options } = parse(args);
   const [command = 'help', sub, name] = positionals;
-  if (command === 'migrate') return workspaceCommand(command, positionals, options, args);
+  if (command === 'migrate') return workspaceCommand(positionals, options, args);
   if (options.help) { console.log(HELP); return; }
   if (command === 'version' || options.version) { console.log((await readJSON(PACKAGE, 'package.json')).version); return; }
   if (command === 'help') { console.log(HELP); return; }

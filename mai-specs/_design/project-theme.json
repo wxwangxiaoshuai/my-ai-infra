@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "generatedBy": "my-render-design-html",
+  "mode": "detected",
+  "brandName": "my-ai-infra",
+  "logoPath": "web/assets/logo.png",
+  "defaultLayout": "editorial",
+  "sources": [
+    "design-system/BXY_DESIGN_SYSTEM.md",
+    "design-system/bxy-design-tokens.css",
+    "web/index.html"
+  ],
+  "bridgedStylesheets": [
+    "../../design-system/bxy-design-tokens.css"
+  ]
+}

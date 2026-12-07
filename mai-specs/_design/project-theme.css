@@ -1,0 +1,37 @@
+/* my-ai-infra host theme bridge (BXY Core Design System) */
+@import url("../../design-system/bxy-design-tokens.css");
+
+:root,
+[data-theme="light"] {
+  --doc-brand: var(--bxy-color-brand, #ff7918);
+  --doc-brand-strong: #9a4000;
+  --doc-brand-soft: var(--bxy-color-brand-bg, #fff1e7);
+  --doc-bg: var(--bxy-color-page, #f5f5f5);
+  --doc-surface: var(--bxy-color-card, #ffffff);
+  --doc-surface-muted: var(--bxy-color-pressed, #f6f6f6);
+  --doc-text: var(--bxy-color-text, #262626);
+  --doc-text-secondary: var(--bxy-color-text-secondary, #606265);
+  --doc-border: var(--bxy-color-border, #efefef);
+  --doc-border-strong: var(--bxy-color-progress, #d7d7d7);
+  --doc-success: #176b33;
+  --doc-danger: #af241a;
+  --doc-radius: var(--bxy-radius-lg, 12px);
+  --doc-radius-sm: var(--bxy-radius-md, 8px);
+  --doc-font-sans: var(--bxy-font-product);
+  --doc-font-mono: var(--bxy-font-mono);
+}
+
+[data-theme="dark"] {
+  --doc-brand: #ff7918;
+  --doc-brand-strong: #ffb076;
+  --doc-brand-soft: rgba(255, 121, 24, 0.14);
+  --doc-bg: #181818;
+  --doc-surface: #101010;
+  --doc-surface-muted: #1f1f1f;
+  --doc-text: #dbdbdb;
+  --doc-text-secondary: #9b9b9b;
+  --doc-border: #262626;
+  --doc-border-strong: #383838;
+  --doc-success: #4ade80;
+  --doc-danger: #f87171;
+}

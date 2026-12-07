@@ -1,18 +1,14 @@
 // Parses OpenSpec delta headings so migration can place requirements into the MAI PRD.
 const OPS = ['ADDED', 'MODIFIED', 'REMOVED', 'RENAMED'];
 
-export function equivalent(left, right) {
-  const norm = value => value.replace(/\r\n/g, '\n').replace(/\r/g, '\n').replace(/\n*$/, '\n');
-  return norm(left) === norm(right);
-}
-export function requirementKey(name) {
+function requirementKey(name) {
   return name.normalize('NFC').trim();
 }
-export function requirementFold(name) {
+function requirementFold(name) {
   return requirementKey(name).replace(/\s+/g, ' ').toLowerCase();
 }
 
-function maskLines(lines) {
+export function maskMarkdownLines(lines) {
   const mask = Array(lines.length).fill('');
   let fence = null, comment = false;
   for (let index = 0; index < lines.length; index++) {
@@ -42,14 +38,10 @@ function maskLines(lines) {
 }
 
 function splitLines(text) {
-  const newline = text.includes('\r\n') ? '\r\n' : text.includes('\r') ? '\r' : '\n';
-  const lines = text.split(/\r\n|\r|\n/);
-  if (lines.at(-1) === '') lines.pop();
-  return { lines, newline, trailing: text.endsWith(newline) || text === '' };
+  return text.split(/\r\n|\r|\n/);
 }
 
-function visibleHeading(line, hidden) {
-  if (hidden) return null;
+function visibleHeading(line) {
   const section = line.match(/^ {0,3}##\s+(.+?)\s*$/);
   if (section) return { level: 2, title: section[1] };
   const requirement = line.match(/^ {0,3}### Requirement:\s*(.+?)\s*$/);
@@ -58,11 +50,11 @@ function visibleHeading(line, hidden) {
 }
 
 export function parseDelta(text, capability = 'spec') {
-  const { lines } = splitLines(text);
-  const mask = maskLines(lines);
+  const lines = splitLines(text);
+  const mask = maskMarkdownLines(lines);
   const sections = { ADDED: [], MODIFIED: [], REMOVED: [], RENAMED: [] };
   const findings = [];
-  let section = null, block = null, comment = false;
+  let section = null, block = null;
   const finish = () => {
     if (!block || !section) return;
     if (section === 'REMOVED') sections.REMOVED.push(block.name);
@@ -72,15 +64,8 @@ export function parseDelta(text, capability = 'spec') {
   };
   for (let index = 0; index < lines.length; index++) {
     const line = lines[index];
-    if (mask[index] === 'code') continue;
-    if (line.includes('<!--') || comment) {
-      const opens = (line.match(/<!--/g) || []).length;
-      const closes = (line.match(/-->/g) || []).length;
-      if (line.includes('<!--')) comment = true;
-      if (comment && closes >= opens && line.includes('-->')) comment = false;
-      if (mask[index] === 'comment' || comment) continue;
-    }
-    const heading = visibleHeading(line, false);
+    if (mask[index]) continue;
+    const heading = visibleHeading(line);
     if (heading?.level === 2) {
       finish();
       const operation = heading.title.match(/^(ADDED|MODIFIED|REMOVED|RENAMED) Requirements$/);
@@ -127,11 +112,11 @@ export function parseDelta(text, capability = 'spec') {
   }
   for (const operation of OPS) {
     const names = operation === 'RENAMED' ? sections.RENAMED.flatMap(item => [item.from, item.to]) : sections[operation].map(item => requirementKey(item.name || item));
-    const seen = new Map();
+    const seen = new Set();
     for (const name of names) {
       const fold = requirementFold(name);
-      if ([...seen.values()].some(existing => requirementFold(existing) === fold)) findings.push({ blocking: true, message: `${capability} 的 ${operation} 存在重复或仅空白/大小写不同的需求：${name}` });
-      seen.set(name, name);
+      if (seen.has(fold)) findings.push({ blocking: true, message: `${capability} 的 ${operation} 存在重复或仅空白/大小写不同的需求：${name}` });
+      seen.add(fold);
     }
   }
   const added = new Set(sections.ADDED.map(item => requirementKey(item.name)));
@@ -149,17 +134,14 @@ export function parseDelta(text, capability = 'spec') {
   if (!sections.ADDED.length && !sections.MODIFIED.length && !sections.REMOVED.length && !sections.RENAMED.length) {
     findings.push({ blocking: true, message: `${capability} 没有可识别的 ADDED、MODIFIED、REMOVED 或 RENAMED 操作` });
   }
-  return { ...sections, findings, purpose: purposeOf(text) };
+  return { ...sections, findings, purpose: purposeOf(lines, mask) };
 }
 
-function purposeOf(text) {
-  const { lines } = splitLines(text);
-  const mask = maskLines(lines);
+function purposeOf(lines, mask) {
   let capture = false, body = [];
   for (let index = 0; index < lines.length; index++) {
-    if (mask[index]) continue;
-    if (/^ {0,3}##\s+Purpose\s*$/.test(lines[index])) { capture = true; body = []; continue; }
-    if (capture && /^ {0,3}##\s+/.test(lines[index])) break;
+    if (!mask[index] && /^ {0,3}##\s+Purpose\s*$/.test(lines[index])) { capture = true; continue; }
+    if (capture && !mask[index] && /^ {0,3}##\s+/.test(lines[index])) break;
     if (capture) body.push(lines[index]);
   }
   return body.join('\n').trim();

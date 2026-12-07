@@ -63,4 +63,4 @@ mai sync --project /path/to/repo
 
 简版模板随 PRD/设计 Skill 安装；项目 `_templates/simple/` 可覆盖。已有文档增量维护，坏覆盖模板不会静默回退。simple 和 standard 共用产物路径，旧模板固定 PRD 字段可填写实际有效需求来源及 AC，不要求生成占位 PRD。
 
-`my-create-design` 写完新建或修订的 Markdown 方案和关联附录后，默认调用 [my-render-design-html](../assets/skills/my-render-design-html/SKILL.md)，生成同目录同名 HTML 审阅版。只要 Markdown 时可在请求中注明。工作台的“选择 SDD 主流程”同时选中两项。已有固定清单的项目可选中渲染 Skill 后同步。
+`my-create-design` 写完新建或修订的 Markdown 方案和关联附录后，默认调用 [my-render-design-html](../assets/skills/my-render-design-html/SKILL.md)，生成同目录同名 HTML 审阅版：首次按需将公共交互基座与探测到的宿主设计规范固化至 `mai-specs/_design/`，后续直接相对路径外链复用，支持 4 套版式原型与国内图表库按需加载。只要 Markdown 时可在请求中注明。工作台的“选择 SDD 主流程”同时选中两项。已有固定清单的项目可选中渲染 Skill 后同步。

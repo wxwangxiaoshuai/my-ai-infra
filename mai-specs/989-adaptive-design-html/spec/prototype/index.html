@@ -1,0 +1,942 @@
+<!doctype html>
+<html lang="zh-CN" data-host="bxy" data-theme="light" data-layout="editorial" data-net="online" data-gap="none">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>技术方案审阅原型 · 宿主样式自适应与组件基座固化</title>
+  <style>
+    /* 1. 宿主主题层模拟（对应 mai-specs/_design/project-theme.css） */
+    :root,
+    [data-host="bxy"][data-theme="light"] {
+      color-scheme: light;
+      --doc-brand: #ff7918;
+      --doc-brand-strong: #9a4000;
+      --doc-brand-soft: #fff1e7;
+      --doc-bg: #f5f5f5;
+      --doc-surface: #ffffff;
+      --doc-surface-muted: #f6f6f6;
+      --doc-text: #262626;
+      --doc-text-secondary: #606265;
+      --doc-text-tertiary: #7b7e85;
+      --doc-border: #efefef;
+      --doc-border-strong: #d7d7d7;
+      --doc-success: #176b33;
+      --doc-success-bg: #ecfdf1;
+      --doc-danger: #af241a;
+      --doc-danger-bg: #fff3f2;
+      --doc-radius: 12px;
+      --doc-radius-sm: 8px;
+      --doc-font-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif;
+      --doc-font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+
+    [data-host="bxy"][data-theme="dark"] {
+      color-scheme: dark;
+      --doc-brand: #ff7918;
+      --doc-brand-strong: #ffb076;
+      --doc-brand-soft: rgba(255, 121, 24, 0.14);
+      --doc-bg: #181818;
+      --doc-surface: #101010;
+      --doc-surface-muted: #1f1f1f;
+      --doc-text: #dbdbdb;
+      --doc-text-secondary: #9b9b9b;
+      --doc-text-tertiary: #6e6e6e;
+      --doc-border: #262626;
+      --doc-border-strong: #383838;
+      --doc-success: #4ade80;
+      --doc-success-bg: #16261c;
+      --doc-danger: #f87171;
+      --doc-danger-bg: #2a1818;
+    }
+
+    /* 无前端规范仓库的工程默认 Fallback 主题 */
+    [data-host="fallback"][data-theme="light"] {
+      color-scheme: light;
+      --doc-brand: #2563eb;
+      --doc-brand-strong: #1d4ed8;
+      --doc-brand-soft: #eff6ff;
+      --doc-bg: #f8fafc;
+      --doc-surface: #ffffff;
+      --doc-surface-muted: #f1f5f9;
+      --doc-text: #0f172a;
+      --doc-text-secondary: #475569;
+      --doc-text-tertiary: #64748b;
+      --doc-border: #e2e8f0;
+      --doc-border-strong: #cbd5e1;
+      --doc-success: #15803d;
+      --doc-success-bg: #f0fdf4;
+      --doc-danger: #b91c1c;
+      --doc-danger-bg: #fef2f2;
+      --doc-radius: 6px;
+      --doc-radius-sm: 4px;
+      --doc-font-sans: system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+
+    [data-host="fallback"][data-theme="dark"] {
+      color-scheme: dark;
+      --doc-brand: #60a5fa;
+      --doc-brand-strong: #93c5fd;
+      --doc-brand-soft: rgba(96, 165, 250, 0.14);
+      --doc-bg: #0f172a;
+      --doc-surface: #1e293b;
+      --doc-surface-muted: #0b1120;
+      --doc-text: #f1f5f9;
+      --doc-text-secondary: #94a3b8;
+      --doc-text-tertiary: #64748b;
+      --doc-border: #334155;
+      --doc-border-strong: #475569;
+      --doc-success: #4ade80;
+      --doc-success-bg: #14291e;
+      --doc-danger: #f87171;
+      --doc-danger-bg: #2c1618;
+      --doc-radius: 6px;
+      --doc-radius-sm: 4px;
+    }
+
+    /* 2. 公共审阅基座模拟（对应 mai-specs/_design/review-base.css） */
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; overflow-x: clip; }
+    body {
+      font-family: var(--doc-font-sans);
+      background: var(--doc-bg);
+      color: var(--doc-text);
+      line-height: 1.65;
+    }
+    :focus-visible { outline: 2px solid var(--doc-brand); outline-offset: 2px; }
+    a { color: inherit; text-decoration-color: var(--doc-brand); text-underline-offset: 3px; }
+    h1, h2, h3 { margin: 0; line-height: 1.3; letter-spacing: -0.02em; }
+    h1 { font-size: clamp(1.75rem, 3.2vw, 2.5rem); }
+    h2 { font-size: clamp(1.2rem, 2vw, 1.45rem); display: flex; align-items: center; gap: 0.5rem; }
+    h3 { font-size: 1rem; margin-top: 1.1rem; }
+    p, ul { margin: 0.55rem 0 0; }
+    code, pre { font-family: var(--doc-font-mono); }
+
+    /* 原型审阅状态控制栏（与真实业务页面视觉区分） */
+    .proto-bar {
+      background: #1f242d;
+      color: #e5e7eb;
+      border-bottom: 1px solid #374151;
+      padding: 0.5rem 1rem;
+      font-size: 0.8rem;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.6rem 1rem;
+    }
+    .proto-badge {
+      background: #374151;
+      color: #f9fafb;
+      padding: 0.15rem 0.5rem;
+      border-radius: 4px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    .proto-group {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      flex-wrap: wrap;
+    }
+    .proto-group label { color: #9ca3af; }
+    .proto-bar select {
+      background: #111827;
+      color: #f3f4f6;
+      border: 1px solid #4b5563;
+      border-radius: 4px;
+      padding: 0.2rem 0.45rem;
+      font-size: 0.8rem;
+    }
+
+    /* 离线降级非模态状态条（COPY-11） */
+    .status-banner {
+      background: var(--doc-brand-soft);
+      color: var(--doc-brand-strong);
+      border-bottom: 1px solid var(--doc-border-strong);
+      padding: 0.55rem 1.25rem;
+      font-size: 0.875rem;
+      text-align: center;
+    }
+
+    /* 顶栏品牌与导航 */
+    .doc-topbar {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      background: var(--doc-surface);
+      border-bottom: 1px solid var(--doc-border);
+      padding: 0.65rem clamp(1rem, 3vw, 2.5rem);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+      flex-wrap: wrap;
+    }
+    .brand-id {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.6rem;
+      font-size: 0.9rem;
+      font-weight: 600;
+    }
+    .brand-logo {
+      width: 26px;
+      height: 26px;
+      border-radius: 6px;
+      object-fit: contain;
+      flex: none;
+    }
+    .brand-fallback-mark {
+      width: 22px;
+      height: 22px;
+      border-radius: 4px;
+      background: var(--doc-brand);
+      display: none;
+    }
+    [data-host="fallback"] .brand-logo { display: none; }
+    [data-host="fallback"] .brand-fallback-mark { display: inline-block; }
+
+    .topbar-right {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+      flex-wrap: wrap;
+    }
+    .doc-nav {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.25rem 0.9rem;
+      font-size: 0.86rem;
+      color: var(--doc-text-secondary);
+    }
+    .doc-nav a { text-decoration: none; padding: 0.2rem 0; border-bottom: 2px solid transparent; }
+    .doc-nav a:hover, .doc-nav a[aria-current="location"] {
+      color: var(--doc-text);
+      border-bottom-color: var(--doc-brand);
+    }
+
+    .btn-ghost {
+      appearance: none;
+      background: var(--doc-surface-muted);
+      color: var(--doc-text);
+      border: 1px solid var(--doc-border-strong);
+      border-radius: var(--doc-radius-sm);
+      padding: 0.3rem 0.65rem;
+      font-size: 0.82rem;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .btn-ghost:hover { border-color: var(--doc-brand); }
+
+    /* 页面容器与 4 套版式原型（Layout Archetypes） */
+    .doc-shell {
+      max-width: 76rem;
+      margin: 0 auto;
+      padding: 1.5rem clamp(1rem, 3vw, 2.5rem) 4rem;
+    }
+    .side-toc { display: none; }
+
+    /* 版式 1：editorial（双栏首屏 + 单列章节） */
+    .hero {
+      background: var(--doc-surface);
+      border: 1px solid var(--doc-border);
+      border-radius: var(--doc-radius);
+      padding: clamp(1.25rem, 3vw, 2.25rem);
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+      gap: 1.5rem;
+      align-items: center;
+    }
+    .hero-lead { color: var(--doc-text-secondary); font-size: 1rem; margin-top: 0.75rem; }
+    .hero-bento-metrics { display: none; }
+
+    /* 版式 2：sidebar（左侧常驻目录 + 右侧宽幅画布） */
+    [data-layout="sidebar"] .doc-topbar .doc-nav { display: none; }
+    [data-layout="sidebar"] .doc-shell {
+      max-width: 84rem;
+      display: grid;
+      grid-template-columns: 14rem minmax(0, 1fr);
+      gap: 1.75rem;
+      align-items: start;
+    }
+    [data-layout="sidebar"] .side-toc {
+      display: flex;
+      flex-direction: column;
+      gap: 0.35rem;
+      position: sticky;
+      top: 4.25rem;
+      background: var(--doc-surface);
+      border: 1px solid var(--doc-border);
+      border-radius: var(--doc-radius);
+      padding: 1rem;
+      font-size: 0.875rem;
+    }
+    [data-layout="sidebar"] .side-toc a {
+      text-decoration: none;
+      color: var(--doc-text-secondary);
+      padding: 0.3rem 0.5rem;
+      border-radius: var(--doc-radius-sm);
+    }
+    [data-layout="sidebar"] .side-toc a:hover {
+      background: var(--doc-surface-muted);
+      color: var(--doc-text);
+    }
+    [data-layout="sidebar"] .hero { grid-template-columns: 1fr; }
+
+    /* 版式 3：pipeline（全宽链路首屏 + 阶段卡片流） */
+    [data-layout="pipeline"] .hero {
+      grid-template-columns: 1fr;
+      border-top: 3px solid var(--doc-brand);
+    }
+    [data-layout="pipeline"] .sections-flow {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 1.25rem;
+      margin-top: 1.25rem;
+    }
+    [data-layout="pipeline"] .sections-flow > section {
+      margin-top: 0;
+    }
+    [data-layout="pipeline"] .sections-flow > section.span-full {
+      grid-column: 1 / -1;
+    }
+
+    /* 版式 4：bento（首屏决策/量化指标网格） */
+    [data-layout="bento"] .hero {
+      grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+    }
+    [data-layout="bento"] .hero-bento-metrics {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 0.75rem;
+      grid-column: 1 / -1;
+      padding-top: 0.75rem;
+      border-top: 1px solid var(--doc-border);
+    }
+    .metric-card {
+      background: var(--doc-surface-muted);
+      border: 1px solid var(--doc-border);
+      border-radius: var(--doc-radius-sm);
+      padding: 0.75rem 0.9rem;
+    }
+    .metric-card strong {
+      display: block;
+      font-size: 1.25rem;
+      color: var(--doc-brand);
+    }
+    .metric-card span {
+      font-size: 0.82rem;
+      color: var(--doc-text-secondary);
+    }
+
+    /* 章节卡片与内置 SVG 图标 */
+    section.doc-section {
+      background: var(--doc-surface);
+      border: 1px solid var(--doc-border);
+      border-radius: var(--doc-radius);
+      padding: clamp(1.1rem, 2.5vw, 1.65rem);
+      margin-top: 1.15rem;
+    }
+    .sec-icon {
+      width: 1.15rem;
+      height: 1.15rem;
+      stroke: var(--doc-brand);
+      fill: none;
+      stroke-width: 1.8;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      flex: none;
+    }
+
+    /* 首屏与架构图容器 */
+    .hero-graphic, .diagram-card {
+      margin: 0;
+      background: var(--doc-surface-muted);
+      border: 1px solid var(--doc-border);
+      border-radius: var(--doc-radius-sm);
+      padding: 0.9rem;
+      min-width: 0;
+    }
+    .diagram-card { margin-top: 0.85rem; }
+    .card-toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.5rem;
+      margin-bottom: 0.55rem;
+      font-size: 0.82rem;
+      color: var(--doc-text-secondary);
+    }
+    .svg-stage { overflow-x: auto; }
+    .svg-stage svg { display: block; width: 100%; height: auto; }
+    figcaption {
+      margin-top: 0.6rem;
+      font-size: 0.85rem;
+      color: var(--doc-text-secondary);
+    }
+    details { margin-top: 0.55rem; }
+    summary {
+      cursor: pointer;
+      font-size: 0.84rem;
+      color: var(--doc-text-secondary);
+      user-select: none;
+    }
+
+    /* 表格与代码容器 */
+    .table-wrap {
+      overflow-x: auto;
+      margin-top: 0.75rem;
+      border: 1px solid var(--doc-border);
+      border-radius: var(--doc-radius-sm);
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 0.88rem; text-align: left; }
+    th, td { padding: 0.55rem 0.75rem; border-bottom: 1px solid var(--doc-border); vertical-align: top; }
+    th { background: var(--doc-surface-muted); font-weight: 600; white-space: nowrap; }
+    tr:last-child td { border-bottom: none; }
+
+    .code-panel {
+      margin-top: 0.8rem;
+      border: 1px solid var(--doc-border);
+      border-radius: var(--doc-radius-sm);
+      background: var(--doc-surface-muted);
+      overflow: hidden;
+    }
+    .code-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.5rem;
+      padding: 0.45rem 0.75rem;
+      border-bottom: 1px solid var(--doc-border);
+      font-size: 0.8rem;
+      color: var(--doc-text-secondary);
+      flex-wrap: wrap;
+    }
+    .tab-group { display: inline-flex; gap: 0.35rem; flex-wrap: wrap; }
+    .tab-btn {
+      appearance: none;
+      background: transparent;
+      color: var(--doc-text-secondary);
+      border: 1px solid transparent;
+      border-radius: 4px;
+      padding: 0.2rem 0.55rem;
+      font-size: 0.8rem;
+      cursor: pointer;
+    }
+    .tab-btn[aria-selected="true"] {
+      background: var(--doc-surface);
+      color: var(--doc-text);
+      border-color: var(--doc-border-strong);
+      font-weight: 600;
+    }
+    pre {
+      margin: 0;
+      padding: 0.85rem 1rem;
+      overflow-x: auto;
+      font-size: 0.84rem;
+      line-height: 1.6;
+    }
+    .diff-add { color: var(--doc-success); }
+    .diff-mod { color: var(--doc-brand-strong); }
+    .diff-del { color: var(--doc-danger); }
+
+    /* 缺口标注（COPY-12） */
+    .gap-note {
+      margin-top: 0.75rem;
+      padding: 0.55rem 0.8rem;
+      border-left: 3px solid var(--doc-brand);
+      background: var(--doc-brand-soft);
+      border-radius: 0 var(--doc-radius-sm) var(--doc-radius-sm) 0;
+      font-size: 0.86rem;
+    }
+
+    /* 原生灯箱弹窗 */
+    dialog.lightbox {
+      width: min(92vw, 72rem);
+      max-height: 88vh;
+      border: 1px solid var(--doc-border-strong);
+      border-radius: var(--doc-radius);
+      background: var(--doc-surface);
+      color: var(--doc-text);
+      padding: 1rem 1.25rem;
+    }
+    dialog.lightbox::backdrop { background: rgba(0, 0, 0, 0.55); }
+    .lightbox-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+      padding-bottom: 0.65rem;
+      border-bottom: 1px solid var(--doc-border);
+      margin-bottom: 0.85rem;
+    }
+    .lightbox-body { overflow: auto; max-height: calc(88vh - 5rem); }
+    .lightbox-body svg { width: 100%; height: auto; min-width: 38rem; }
+
+    /* 响应式窄屏适配（390px/375px 无横向溢出） */
+    @media (max-width: 52rem) {
+      .hero,
+      [data-layout="bento"] .hero,
+      [data-layout="sidebar"] .doc-shell,
+      [data-layout="pipeline"] .sections-flow {
+        grid-template-columns: 1fr;
+      }
+      [data-layout="bento"] .hero-bento-metrics {
+        grid-template-columns: 1fr;
+      }
+      [data-layout="sidebar"] .doc-topbar .doc-nav { display: flex; }
+      [data-layout="sidebar"] .side-toc { display: none; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      * { scroll-behavior: auto !important; transition: none !important; }
+    }
+  </style>
+</head>
+<body>
+  <!-- 顶部原型状态切换栏：仅用于 PRD 走查验证各状态 -->
+  <aside class="proto-bar" aria-label="原型状态控制栏">
+    <span class="proto-badge">静态交互原型 · 状态走查</span>
+    <div class="proto-group">
+      <label for="ctrl-host">宿主规范</label>
+      <select id="ctrl-host">
+        <option value="bxy">已适配宿主（my-ai-infra BXY）</option>
+        <option value="fallback">无前端仓默认主题（Fallback）</option>
+      </select>
+    </div>
+    <div class="proto-group">
+      <label for="ctrl-layout">版式原型</label>
+      <select id="ctrl-layout">
+        <option value="editorial">editorial（通栏审阅）</option>
+        <option value="sidebar">sidebar（侧栏规格）</option>
+        <option value="pipeline">pipeline（链路看板）</option>
+        <option value="bento">bento（决策网格）</option>
+      </select>
+    </div>
+    <div class="proto-group">
+      <label for="ctrl-net">CDN 状态</label>
+      <select id="ctrl-net">
+        <option value="online">在线正常渲染</option>
+        <option value="offline">CDN 离线降级态</option>
+      </select>
+    </div>
+    <div class="proto-group">
+      <label for="ctrl-gap">方案完整性</label>
+      <select id="ctrl-gap">
+        <option value="none">内容完整</option>
+        <option value="missing">含待补齐缺口</option>
+      </select>
+    </div>
+  </aside>
+
+  <!-- COPY-11：CDN 离线降级非模态提示条 -->
+  <div id="offline-banner" class="status-banner" role="status" hidden>外部图表与高亮脚本未加载，已展示原始图源与代码文本。</div>
+
+  <!-- 审阅页顶栏 -->
+  <header class="doc-topbar">
+    <div class="brand-id">
+      <img class="brand-logo" src="../../../../web/assets/logo.png" alt="my-ai-infra" onerror="this.style.display='none'">
+      <span class="brand-fallback-mark" aria-hidden="true"></span>
+      <span id="brand-title">my-ai-infra · 技术方案审阅</span>
+    </div>
+    <div class="topbar-right">
+      <nav class="doc-nav" aria-label="章节导航">
+        <a href="#sec-arch">架构与原则</a>
+        <a href="#sec-data">数据结构</a>
+        <a href="#sec-flow">渲染链路</a>
+        <a href="#sec-metrics">Token 与体积对比</a>
+        <a href="#sec-code">变更文件与代码</a>
+        <a href="#sec-summary">方案小结</a>
+      </nav>
+      <button id="theme-toggle" type="button" class="btn-ghost" aria-label="切换深色" aria-pressed="false">切换深色</button>
+    </div>
+  </header>
+
+  <div class="doc-shell">
+    <!-- sidebar 模式左侧常驻目录 -->
+    <nav class="side-toc" aria-label="侧栏目录">
+      <a href="#sec-arch">架构与原则</a>
+      <a href="#sec-data">数据结构</a>
+      <a href="#sec-flow">渲染链路</a>
+      <a href="#sec-metrics">Token 与体积对比</a>
+      <a href="#sec-code">变更文件与代码</a>
+      <a href="#sec-summary">方案小结</a>
+    </nav>
+
+    <main id="main-content">
+      <!-- 1. 首屏与背景 -->
+      <section class="hero" aria-labelledby="doc-title">
+        <div>
+          <h1 id="doc-title">技术方案 HTML 宿主样式自适应与组件基座固化</h1>
+          <p class="hero-lead">将公共排版样式与图表交互运行时抽离至 <code>mai-specs/_design/</code>，首次自动提取并固化宿主设计规范，让模型仅直出精简语义化 HTML。</p>
+        </div>
+        <figure class="hero-graphic">
+          <div class="svg-stage">
+            <svg viewBox="0 0 560 210" role="img" aria-labelledby="hero-svg-title hero-svg-desc">
+              <title id="hero-svg-title">外链基座与宿主主题合成关系</title>
+              <desc id="hero-svg-desc">宿主设计规范经首次探测固化为 project-theme，与公共基座一起被精简 HTML 通过相对路径引用。</desc>
+              <defs>
+                <marker id="arr" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+                  <path d="M0 0 L8 4 L0 8 Z" fill="var(--doc-brand)"></path>
+                </marker>
+              </defs>
+              <rect x="12" y="22" width="162" height="72" rx="8" fill="var(--doc-surface)" stroke="var(--doc-border-strong)" stroke-width="1.5"></rect>
+              <text x="93" y="52" text-anchor="middle" fill="var(--doc-text)" font-size="14" font-weight="600">宿主设计源</text>
+              <text x="93" y="74" text-anchor="middle" fill="var(--doc-text-secondary)" font-size="12">Tokens / CSS / Logo</text>
+
+              <rect x="12" y="116" width="162" height="72" rx="8" fill="var(--doc-surface)" stroke="var(--doc-border-strong)" stroke-width="1.5"></rect>
+              <text x="93" y="146" text-anchor="middle" fill="var(--doc-text)" font-size="14" font-weight="600">TECH_DESIGN.md</text>
+              <text x="93" y="168" text-anchor="middle" fill="var(--doc-text-secondary)" font-size="12">结构化技术方案与附录</text>
+
+              <rect x="210" y="22" width="166" height="72" rx="8" fill="var(--doc-brand-soft)" stroke="var(--doc-brand)" stroke-width="2"></rect>
+              <text x="293" y="52" text-anchor="middle" fill="var(--doc-text)" font-size="14" font-weight="600">mai-specs/_design/</text>
+              <text x="293" y="74" text-anchor="middle" fill="var(--doc-text-secondary)" font-size="12">project-theme + 公共基座</text>
+
+              <rect x="412" y="68" width="136" height="76" rx="8" fill="var(--doc-surface)" stroke="var(--doc-brand)" stroke-width="2"></rect>
+              <text x="480" y="100" text-anchor="middle" fill="var(--doc-text)" font-size="14" font-weight="600">TECH_DESIGN.html</text>
+              <text x="480" y="122" text-anchor="middle" fill="var(--doc-text-secondary)" font-size="12">4 套版式 · 国内图表库</text>
+
+              <path d="M174 58 H206" stroke="var(--doc-brand)" stroke-width="2" fill="none" marker-end="url(#arr)"></path>
+              <path d="M376 58 H394 V94 H408" stroke="var(--doc-brand)" stroke-width="2" fill="none" marker-end="url(#arr)"></path>
+              <path d="M174 152 H394 V118 H408" stroke="var(--doc-brand)" stroke-width="2" fill="none" marker-end="url(#arr)"></path>
+            </svg>
+          </div>
+          <figcaption>首次提取宿主规范固化至 <code>_design/</code>，后续方案直出轻量 HTML 外链复用。</figcaption>
+        </figure>
+
+        <!-- bento 模式专属关键指标摘要 -->
+        <div class="hero-bento-metrics">
+          <div class="metric-card">
+            <strong>-68%</strong>
+            <span>单篇 HTML 样板代码行数缩减</span>
+          </div>
+          <div class="metric-card">
+            <strong>≤ 5 文件</strong>
+            <span>首次宿主规范白名单探测上限</span>
+          </div>
+          <div class="metric-card">
+            <strong>0 境外字体</strong>
+            <span>内置语义图标替代 Google Fonts</span>
+          </div>
+        </div>
+      </section>
+
+      <div class="sections-flow">
+        <!-- 2. 设计原则与整体架构 -->
+        <section id="sec-arch" class="doc-section span-full">
+          <h2>
+            <svg class="sec-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3v12M18 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM18 9a9 9 0 0 1-9 9"></path></svg>
+            设计原则与整体架构
+          </h2>
+          <ul>
+            <li><strong>引用优先，提炼兜底</strong>：目标仓库已有可直连 CSS Token 或静态 Logo 时直接相对路径桥接；编译态配置（Tailwind / TS Theme）首次提取为纯 CSS 变量落盘。</li>
+            <li><strong>兼容本地 <code>file://</code> 直开</strong>：全部本地外链采用经典 <code>&lt;link rel="stylesheet"&gt;</code> 与 <code>&lt;script defer&gt;</code>，规避浏览器对本地 ES Module 的跨源拦截。</li>
+          </ul>
+          <figure class="diagram-card" data-diagram>
+            <div class="card-toolbar">
+              <span>模块职责与外链依赖边界（Mermaid Flowchart）</span>
+              <button type="button" class="btn-ghost js-zoom" data-target="arch-svg">放大查看</button>
+            </div>
+            <div class="svg-stage js-online-stage" id="arch-svg">
+              <svg viewBox="0 0 680 155" role="img" aria-label="模块职责与外链依赖图">
+                <rect x="14" y="36" width="145" height="68" rx="6" fill="var(--doc-surface)" stroke="var(--doc-border-strong)" stroke-width="1.5"></rect>
+                <text x="86" y="66" text-anchor="middle" fill="var(--doc-text)" font-size="13" font-weight="600">my-render-design-html</text>
+                <text x="86" y="86" text-anchor="middle" fill="var(--doc-text-secondary)" font-size="11">探测 · 选版式 · 输出 HTML</text>
+
+                <rect x="205" y="14" width="215" height="50" rx="6" fill="var(--doc-brand-soft)" stroke="var(--doc-brand)" stroke-width="1.5"></rect>
+                <text x="312" y="38" text-anchor="middle" fill="var(--doc-text)" font-size="13" font-weight="600">review-base.css + runtime.js</text>
+                <text x="312" y="54" text-anchor="middle" fill="var(--doc-text-secondary)" font-size="11">4 套版式骨架 · 图标 · 交互控制</text>
+
+                <rect x="205" y="80" width="215" height="52" rx="6" fill="var(--doc-surface)" stroke="var(--doc-brand)" stroke-width="1.5"></rect>
+                <text x="312" y="104" text-anchor="middle" fill="var(--doc-text)" font-size="13" font-weight="600">project-theme.json / .css</text>
+                <text x="312" y="121" text-anchor="middle" fill="var(--doc-text-secondary)" font-size="11">双模色板 · 字体栈 · 圆角 · Logo</text>
+
+                <rect x="468" y="36" width="196" height="68" rx="6" fill="var(--doc-surface)" stroke="var(--doc-border-strong)" stroke-width="1.5"></rect>
+                <text x="566" y="65" text-anchor="middle" fill="var(--doc-text)" font-size="13" font-weight="600">国内静态 CDN（按需）</text>
+                <text x="566" y="85" text-anchor="middle" fill="var(--doc-text-secondary)" font-size="11">Mermaid · Highlight.js · ECharts</text>
+
+                <path d="M159 56 H201 M159 84 H201 M420 40 H464 M420 104 H464" stroke="var(--doc-brand)" stroke-width="1.6" fill="none"></path>
+              </svg>
+            </div>
+            <figcaption>Mermaid 图表自动读取 <code>--doc-brand</code> 与 <code>--doc-surface</code> 生成主题变量。</figcaption>
+            <details class="js-source-details">
+              <summary>查看图源</summary>
+              <pre><code>flowchart LR
+  Skill["my-render-design-html"] --&gt; Base["mai-specs/_design/review-base.css + review-runtime.js"]
+  Skill --&gt; Theme["mai-specs/_design/project-theme.json + .css"]
+  Base --&gt; CDN["国内稳定 CDN: Mermaid / Highlight.js / 按需 ECharts"]
+  Theme --&gt; CDN</code></pre>
+            </details>
+          </figure>
+        </section>
+
+        <!-- 3. 数据结构 -->
+        <section id="sec-data" class="doc-section">
+          <h2>
+            <svg class="sec-icon" viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="5" rx="9" ry="3"></ellipse><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5M3 12c0 1.66 4 3 9 3s9-1.34 9-3"></path></svg>
+            数据结构：<code>project-theme.json</code>
+          </h2>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>字段</th><th>类型</th><th>含义与约束</th></tr>
+              </thead>
+              <tbody>
+                <tr><td><code>version</code></td><td><code>number</code></td><td>固定为 <code>1</code>，用于后续契约演进判断</td></tr>
+                <tr><td><code>mode</code></td><td><code>"detected" | "fallback"</code></td><td>标识已检出宿主规范或使用默认工程主题</td></tr>
+                <tr><td><code>brandName</code></td><td><code>string</code></td><td>顶栏展示的项目名称，缺省为空字符串</td></tr>
+                <tr><td><code>logoPath</code></td><td><code>string | null</code></td><td>相对项目根目录的静态 Logo 路径</td></tr>
+                <tr><td><code>sources</code></td><td><code>string[]</code></td><td>首次探测实际读取的仓库内文件相对路径（上限 5 项）</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div id="gap-sample" class="gap-note" hidden>方案待补齐：源文档未列出自定义 CDN 镜像回退超时阈值。</div>
+        </section>
+
+        <!-- 4. 渲染与复用链路 -->
+        <section id="sec-flow" class="doc-section">
+          <h2>
+            <svg class="sec-icon" viewBox="0 0 24 24" aria-hidden="true"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline></svg>
+            渲染与主题复用链路
+          </h2>
+          <ul>
+            <li><strong>首次调用</strong>：扫描白名单入口（<code>design-system/</code> → 根级样式/Tailwind → <code>web|public</code> 品牌资产），生成 <code>project-theme</code> 并同步公共基座。</li>
+            <li><strong>常规复用</strong>：存在有效 <code>project-theme.json</code> 时直接读取元数据生成 HTML，保留手工调整过的 <code>project-theme.css</code>。</li>
+            <li><strong>离线回退</strong>：任一 CDN 脚本加载失败时展示顶部状态条并自动展开原始图源与图表数据表。</li>
+          </ul>
+        </section>
+
+        <!-- 5. 定量对比（ECharts 按需启用演示） -->
+        <section id="sec-metrics" class="doc-section span-full">
+          <h2>
+            <svg class="sec-icon" viewBox="0 0 24 24" aria-hidden="true"><line x1="18" y1="20" x2="18" y2="10"></line><line x1="12" y1="20" x2="12" y2="4"></line><line x1="6" y1="20" x2="6" y2="14"></line></svg>
+            单篇生成样板体积对比（Apache ECharts 按需接入）
+          </h2>
+          <figure class="diagram-card" data-echarts>
+            <div class="card-toolbar">
+              <span>存量单文件模板（990/994 实测均值）与外链基座方案对比</span>
+              <button type="button" class="btn-ghost js-zoom" data-target="chart-svg">放大查看</button>
+            </div>
+            <div class="svg-stage js-online-stage" id="chart-svg">
+              <svg viewBox="0 0 640 175" role="img" aria-label="新旧方案样板行数与输出 Token 对比柱状图">
+                <line x1="150" y1="24" x2="600" y2="24" stroke="var(--doc-border)" stroke-dasharray="3 3"></line>
+                <line x1="150" y1="82" x2="600" y2="82" stroke="var(--doc-border)" stroke-dasharray="3 3"></line>
+                <line x1="150" y1="140" x2="600" y2="140" stroke="var(--doc-border-strong)"></line>
+
+                <text x="138" y="48" text-anchor="end" fill="var(--doc-text)" font-size="12">内联 CSS/JS 行数</text>
+                <rect x="150" y="30" width="360" height="16" rx="3" fill="var(--doc-border-strong)"></rect>
+                <text x="518" y="43" fill="var(--doc-text-secondary)" font-size="12">180 行（旧单文件模板）</text>
+                <rect x="150" y="50" width="36" height="16" rx="3" fill="var(--doc-brand)"></rect>
+                <text x="194" y="63" fill="var(--doc-brand-strong)" font-size="12" font-weight="600">18 行（外链 _design 基座）</text>
+
+                <text x="138" y="112" text-anchor="end" fill="var(--doc-text)" font-size="12">样板输出 Token</text>
+                <rect x="150" y="94" width="390" height="16" rx="3" fill="var(--doc-border-strong)"></rect>
+                <text x="548" y="107" fill="var(--doc-text-secondary)" font-size="12">~1,850 tokens</text>
+                <rect x="150" y="114" width="92" height="16" rx="3" fill="var(--doc-brand)"></rect>
+                <text x="250" y="127" fill="var(--doc-brand-strong)" font-size="12" font-weight="600">~420 tokens</text>
+              </svg>
+            </div>
+            <figcaption>仅当源方案包含真实定量指标时才挂载国内 ECharts 脚本，无定量数据时自动省略。</figcaption>
+            <details class="js-source-details">
+              <summary>查看图表数据</summary>
+              <div class="table-wrap">
+                <table>
+                  <thead><tr><th>指标项</th><th>旧内联单文件模板</th><th>外链 _design 基座方案</th><th>变化幅度</th></tr></thead>
+                  <tbody>
+                    <tr><td>单篇内联 CSS/JS 行数</td><td>180 行</td><td>≤ 18 行</td><td>-90%</td></tr>
+                    <tr><td>单篇样板输出 Token（估算）</td><td>~1,850 tokens</td><td>~420 tokens</td><td>-77%</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </details>
+          </figure>
+        </section>
+
+        <!-- 6. 变更文件与核心代码 -->
+        <section id="sec-code" class="doc-section span-full">
+          <h2>
+            <svg class="sec-icon" viewBox="0 0 24 24" aria-hidden="true"><polyline points="16 18 22 12 16 6"></polyline><polyline points="8 6 2 12 8 18"></polyline></svg>
+            变更文件与核心代码
+          </h2>
+
+          <div class="code-panel">
+            <div class="code-head">
+              <span>变更文件清单（+ 新增 / ! 修改 / - 删除）</span>
+              <button type="button" class="btn-ghost js-copy">复制代码</button>
+            </div>
+            <pre><code><span class="diff-mod">! assets/skills/my-render-design-html/SKILL.md                  # 重写探测、外链、4 套版式与国内图表库规范</span>
+<span class="diff-add">+ assets/skills/my-render-design-html/assets/review-base.css    # 公共版式骨架、组件样式与内置 SVG 图标</span>
+<span class="diff-add">+ assets/skills/my-render-design-html/assets/review-runtime.js  # Mermaid 主题联动、按需 ECharts、灯箱与复制交互</span>
+<span class="diff-del">- assets/skills/my-render-design-html/assets/templates/DESIGN_REVIEW.tmpl.html  # 移除强锚定内联单文件旧模板</span>
+<span class="diff-mod">! assets/skills/my-create-design/assets/templates/TECH_DESIGN.simple.tmpl.md    # 对齐文件级变更列与增删改标记</span>
+<span class="diff-mod">! manifest.yml                                                  # 同步登记新增随包基座文件</span></code></pre>
+          </div>
+
+          <div class="code-panel" data-tabs>
+            <div class="code-head">
+              <div class="tab-group" role="tablist" aria-label="核心代码示意">
+                <button type="button" class="tab-btn" role="tab" aria-selected="true" data-tab-target="pane-html">拟议代码：精简外链 HTML 壳层</button>
+                <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab-target="pane-theme">拟议代码：宿主变量桥接</button>
+              </div>
+              <button type="button" class="btn-ghost js-copy">复制代码</button>
+            </div>
+            <pre id="pane-html" role="tabpanel"><code>&lt;!doctype html&gt;
+&lt;html lang="zh-CN" data-generated-by="my-render-design-html"&gt;
+&lt;head&gt;
+  &lt;meta charset="utf-8"&gt;
+  &lt;meta name="viewport" content="width=device-width, initial-scale=1"&gt;
+  &lt;title&gt;订单退款状态机重构&lt;/title&gt;
+  &lt;link rel="stylesheet" href="../../_design/review-base.css"&gt;
+  &lt;link rel="stylesheet" href="../../_design/project-theme.css"&gt;
+  &lt;script defer src="https://s4.zstatic.net/ajax/libs/highlight.js/11.11.1/highlight.min.js" referrerpolicy="no-referrer"&gt;&lt;/script&gt;
+  &lt;script defer src="https://s4.zstatic.net/ajax/libs/mermaid/11.4.1/mermaid.min.js" referrerpolicy="no-referrer"&gt;&lt;/script&gt;
+  &lt;script defer src="../../_design/review-runtime.js"&gt;&lt;/script&gt;
+&lt;/head&gt;
+&lt;body data-layout="pipeline"&gt;
+  &lt;!-- 仅输出本次方案的章节正文、内联首屏 SVG 与图表声明 --&gt;
+&lt;/body&gt;
+&lt;/html&gt;</code></pre>
+            <pre id="pane-theme" role="tabpanel" hidden><code>/* mai-specs/_design/project-theme.css（引用宿主既有 Token 并映射语义变量） */
+@import url("../../design-system/bxy-design-tokens.css");
+
+:root {
+  --doc-brand: var(--bxy-color-brand);
+  --doc-bg: var(--bxy-color-page);
+  --doc-surface: var(--bxy-color-card);
+  --doc-text: var(--bxy-color-text);
+  --doc-text-secondary: var(--bxy-color-text-secondary);
+  --doc-border: var(--bxy-color-border);
+  --doc-radius: var(--bxy-radius-lg);
+  --doc-font-sans: var(--bxy-font-product);
+  --doc-font-mono: var(--bxy-font-mono);
+}</code></pre>
+          </div>
+        </section>
+
+        <!-- 7. 方案小结 -->
+        <section id="sec-summary" class="doc-section span-full">
+          <h2>
+            <svg class="sec-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 11l3 3L22 4"></path><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path></svg>
+            方案小结
+          </h2>
+          <p>通过将不变的排版/交互基座与首次探测固化的宿主设计规范收敛至 <code>mai-specs/_design/</code>，模型每次仅需专注于架构图解与核心逻辑表达；以“相对路径外链”替代“整份模板拷贝”，兼顾低 Token 生成成本、宿主品牌一致性与跨方案版式多样性。</p>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <!-- COPY-07 / COPY-08：原生图表放大灯箱 -->
+  <dialog id="diagram-lightbox" class="lightbox" aria-labelledby="lightbox-title">
+    <div class="lightbox-head">
+      <strong id="lightbox-title">图表预览</strong>
+      <button id="lightbox-close" type="button" class="btn-ghost">关闭预览</button>
+    </div>
+    <div id="lightbox-body" class="lightbox-body"></div>
+  </dialog>
+
+  <script>
+    (function () {
+      const root = document.documentElement;
+      const themeBtn = document.getElementById('theme-toggle');
+      const brandTitle = document.getElementById('brand-title');
+      const offlineBanner = document.getElementById('offline-banner');
+      const gapSample = document.getElementById('gap-sample');
+      const lightbox = document.getElementById('diagram-lightbox');
+      const lightboxBody = document.getElementById('lightbox-body');
+      const lightboxClose = document.getElementById('lightbox-close');
+      let lastTrigger = null;
+
+      function syncThemeButton() {
+        const isDark = root.dataset.theme === 'dark';
+        const label = isDark ? '切换浅色' : '切换深色';
+        themeBtn.textContent = label;
+        themeBtn.setAttribute('aria-label', label);
+        themeBtn.setAttribute('aria-pressed', String(isDark));
+      }
+
+      themeBtn.addEventListener('click', () => {
+        root.dataset.theme = root.dataset.theme === 'dark' ? 'light' : 'dark';
+        syncThemeButton();
+      });
+
+      document.getElementById('ctrl-host').addEventListener('change', (e) => {
+        root.dataset.host = e.target.value;
+        brandTitle.textContent = e.target.value === 'bxy' ? 'my-ai-infra · 技术方案审阅' : '技术方案审阅';
+      });
+
+      document.getElementById('ctrl-layout').addEventListener('change', (e) => {
+        root.dataset.layout = e.target.value;
+      });
+
+      document.getElementById('ctrl-net').addEventListener('change', (e) => {
+        const offline = e.target.value === 'offline';
+        root.dataset.net = e.target.value;
+        offlineBanner.hidden = !offline;
+        document.querySelectorAll('.js-online-stage').forEach((el) => { el.hidden = offline; });
+        document.querySelectorAll('.js-source-details').forEach((el) => { el.open = offline; });
+      });
+
+      document.getElementById('ctrl-gap').addEventListener('change', (e) => {
+        gapSample.hidden = e.target.value !== 'missing';
+      });
+
+      document.querySelectorAll('[data-tabs]').forEach((panel) => {
+        const tabs = panel.querySelectorAll('[role="tab"]');
+        tabs.forEach((tab) => {
+          tab.addEventListener('click', () => {
+            tabs.forEach((t) => {
+              const active = t === tab;
+              t.setAttribute('aria-selected', String(active));
+              const pane = document.getElementById(t.dataset.tabTarget);
+              if (pane) pane.hidden = !active;
+            });
+          });
+        });
+      });
+
+      document.querySelectorAll('.js-copy').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const panel = btn.closest('.code-panel');
+          const visiblePre = [...panel.querySelectorAll('pre')].find((p) => !p.hidden);
+          if (!visiblePre) return;
+          try {
+            await navigator.clipboard.writeText(visiblePre.innerText);
+            btn.textContent = '已复制';
+            setTimeout(() => { btn.textContent = '复制代码'; }, 1800);
+          } catch {
+            btn.textContent = '复制失败，请手动选中复制';
+            setTimeout(() => { btn.textContent = '复制代码'; }, 2500);
+          }
+        });
+      });
+
+      document.querySelectorAll('.js-zoom').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const target = document.getElementById(btn.dataset.target);
+          if (!target) return;
+          lastTrigger = btn;
+          lightboxBody.innerHTML = target.innerHTML;
+          lightbox.showModal();
+          lightboxClose.focus();
+        });
+      });
+
+      function closeLightbox() {
+        if (lightbox.open) lightbox.close();
+      }
+      lightboxClose.addEventListener('click', closeLightbox);
+      lightbox.addEventListener('click', (e) => {
+        if (e.target === lightbox) closeLightbox();
+      });
+      lightbox.addEventListener('close', () => {
+        if (lastTrigger) lastTrigger.focus();
+      });
+
+      if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
+        root.dataset.theme = 'dark';
+      }
+      syncThemeButton();
+    })();
+  </script>
+</body>
+</html>

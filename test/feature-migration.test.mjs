@@ -5,10 +5,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { equivalent, parseDelta } from '../src/spec-delta.mjs';
+import { parseDelta } from '../src/spec-delta.mjs';
 import { planMigration, submitMigration } from '../src/feature-migration.mjs';
 import { alignChange } from '../src/openspec-align.mjs';
-import { planRecovery, submitRecovery } from '../src/feature-transaction.mjs';
+import { planRecovery } from '../src/feature-transaction.mjs';
 
 const exec = promisify(execFile);
 const cli = path.join(import.meta.dirname, '../bin/my-ai-infra.mjs');
@@ -45,8 +45,8 @@ The timeout is 30 minutes.
 - THEN access is refused
 `;
 
-async function project(t) {
-  const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'mai-migrate-')));
+async function project(t, prefix = 'mai-migrate-') {
+  const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), prefix)));
   t.after(() => fs.rm(root, { recursive: true, force: true }));
   await fs.mkdir(path.join(root, 'openspec/changes/add-login'), { recursive: true });
   await fs.mkdir(path.join(root, 'openspec/changes/add-search'), { recursive: true });
@@ -234,7 +234,7 @@ test('archive command is not part of migration', async t => {
 });
 
 test('a committed transaction keeps its files and recovery only removes the journal', async t => {
-  const root = await project(t);
+  const root = await project(t, 'mai recovery ');
   const preview = await planMigration(root, { change: 'add-login' });
   const submitted = await submitMigration(root, { change: 'add-login' }, preview.revision, { failAfter: 'before-cleanup' });
   assert.equal(submitted.cleanupPending, true);
@@ -246,7 +246,9 @@ test('a committed transaction keeps its files and recovery only removes the jour
   await fs.writeFile(ownerFile, JSON.stringify(owner));
   const recovery = await planRecovery(root);
   assert.match(recovery.messages[0], /只会清理日志/);
-  await submitRecovery(root, recovery.revision);
+  const fromCli = JSON.parse((await run(root, ['migrate', 'recover', '--dry-run'])).stdout);
+  assert.ok(fromCli.submit.endsWith(`--project '${root}'`));
+  await exec(process.execPath, [cli, 'migrate', 'recover', '--revision', fromCli.revision, '--project', root], { cwd: os.tmpdir() });
   assert.equal(await fs.readFile(path.join(root, feature, 'design/TECH_DESIGN.md'), 'utf8'), tasks);
   assert.equal(await fs.lstat(path.join(root, 'mai-specs/.mai-migration/pending')).then(() => 'present', error => error.code), 'ENOENT');
 });
@@ -399,8 +401,8 @@ test('a later task edit refreshes the BRIEF current task', async t => {
   assert.match(brief, /下一项可执行任务：third/);
 });
 
-test('newline differences are equivalent and an unsupported heading blocks the delta', () => {
-  assert.equal(equivalent('a\r\nb\n', 'a\nb\n'), true);
+test('delta parsing supports CRLF and reports an unsupported heading', () => {
+  assert.deepEqual(parseDelta(modified.replaceAll('\n', '\r\n')), parseDelta(modified));
   const blocked = parseDelta('## CHANGED Requirements\n\n### Requirement: Timeout\n\nNo.\n', 'auth');
   assert.equal(blocked.findings.some(item => item.blocking), true);
 });
@@ -468,11 +470,16 @@ test('a file added to an imported change after import is picked up instead of co
   const root = await project(t);
   const preview = await planMigration(root, { change: 'add-login' });
   await submitMigration(root, { change: 'add-login' }, preview.revision);
+  const indexPath = path.join(root, preview.items[0].feature, 'context/_INDEX.md');
+  await fs.appendFile(indexPath, '\n团队备注：保留。\n');
   await fs.writeFile(path.join(root, 'openspec/changes/add-login/notes.md'), '# 补充说明\n');
   const next = await planMigration(root, { all: true });
   assert.equal(next.canApply, true, next.messages.join('\n'));
   await submitMigration(root, { all: true }, next.revision);
   assert.equal(await fs.readFile(path.join(root, preview.items[0].feature, 'context/notes.md'), 'utf8'), '# 补充说明\n');
+  const index = await fs.readFile(indexPath, 'utf8');
+  assert.match(index, /\[context\/notes\.md\]\(\.\.\/context\/notes\.md\)/);
+  assert.match(index, /团队备注：保留。/);
 });
 
 test('a new source file whose target already exists still conflicts', async t => {
@@ -535,4 +542,168 @@ test('a repeated single import with nothing to write gives no submit command', a
   assert.deepEqual(again.actions, []);
   assert.equal(again.submit, null);
   assert.ok(again.messages.some(message => message.includes('没有需要写入的变更')));
+});
+
+test('source deltas protect generated artifacts with missing source documents, including legacy mappings', async t => {
+  for (const { sourceName, artifact, legacy } of [
+    { sourceName: 'tasks.md', artifact: 'spec/PRD.md', legacy: false },
+    { sourceName: 'proposal.md', artifact: 'design/TECH_DESIGN.md', legacy: false },
+    { sourceName: 'tasks.md', artifact: 'spec/PRD.md', legacy: true },
+  ]) {
+    const root = await project(t);
+    const source = path.join(root, 'openspec/changes/partial');
+    await fs.mkdir(source);
+    await fs.writeFile(path.join(source, sourceName), '# Initial source\n');
+    const options = { change: 'partial' };
+    const preview = await planMigration(root, options);
+    await submitMigration(root, options, preview.revision);
+    const target = path.join(root, preview.items[0].feature, artifact);
+    const statePath = path.join(root, 'mai-specs/.mai-migration/state.json');
+    const state = JSON.parse(await fs.readFile(statePath, 'utf8'));
+    const record = state.imports.openspec['openspec/changes/partial'];
+    assert.match(record.outputs[artifact], /^[a-f0-9]{64}$/);
+    if (legacy) {
+      delete record.outputs;
+      await fs.writeFile(statePath, JSON.stringify(state, null, 2) + '\n');
+    }
+    const generated = await fs.readFile(target);
+    const teamEdit = '# Team-owned artifact\n';
+    await fs.writeFile(target, teamEdit);
+    assert.equal((await planMigration(root, options)).actions.length, 0);
+    await fs.writeFile(path.join(source, sourceName), '# Updated source\n- [ ] later\n');
+    const conflict = await planMigration(root, options);
+    assert.equal(conflict.canApply, false);
+    assert.deepEqual(conflict.actions, []);
+    await assert.rejects(submitMigration(root, options, conflict.revision));
+    assert.equal(await fs.readFile(target, 'utf8'), teamEdit);
+    if (!legacy) {
+      await fs.writeFile(target, generated);
+      const safeUpdate = await planMigration(root, options);
+      assert.equal(safeUpdate.canApply, true, safeUpdate.messages.join('\n'));
+      assert.equal((await submitMigration(root, options, safeUpdate.revision)).applied, true);
+    }
+  }
+});
+
+test('cutover separates active and archived copies of the same ID with or without a prior import', async t => {
+  for (const preimport of [false, true]) {
+    const root = await project(t);
+    let original;
+    if (preimport) {
+      const options = { change: 'add-login' };
+      const preview = await planMigration(root, options);
+      await submitMigration(root, options, preview.revision);
+      original = preview.items[0].feature;
+    }
+    const archived = 'openspec/changes/archive/2026-01-01-add-login';
+    await fs.mkdir(path.join(root, archived));
+    await fs.writeFile(path.join(root, archived, 'proposal.md'), '# Earlier login\n');
+    const options = { all: true };
+    const preview = await planMigration(root, options);
+    assert.equal(preview.canApply, true, preview.messages.join('\n'));
+    await submitMigration(root, options, preview.revision);
+    const activeFeature = preview.items.find(item => item.sourcePath === 'openspec/changes/add-login').feature;
+    const archivedFeature = preview.items.find(item => item.sourcePath === archived).feature;
+    if (original) assert.equal(activeFeature, original);
+    assert.notEqual(activeFeature, archivedFeature);
+    assert.match(await fs.readFile(path.join(root, activeFeature, 'BRIEF.md'), 'utf8'), /\| Phase \| draft \|/);
+    assert.match(await fs.readFile(path.join(root, archivedFeature, 'BRIEF.md'), 'utf8'), /\| Phase \| done \|/);
+    const roadmap = await fs.readFile(path.join(root, 'mai-specs/ROADMAP.md'), 'utf8');
+    const [open, done] = roadmap.split('## 已完成');
+    assert.ok(open.includes(path.basename(activeFeature)));
+    assert.ok(!done.includes(path.basename(activeFeature)));
+    assert.ok(done.includes(path.basename(archivedFeature)));
+  }
+});
+
+test('a source index remains an attachment and arbitrary binary bytes survive the copy', async t => {
+  const root = await project(t);
+  const source = path.join(root, 'openspec/changes/add-login');
+  await fs.writeFile(path.join(source, '_INDEX.md'), '# OpenSpec index\n');
+  await fs.writeFile(path.join(source, 'proposal.md'), '# Login\n\n[Source index](_INDEX.md)\n');
+  const binary = Buffer.from([0xff, 0x80, 0x01]);
+  await fs.writeFile(path.join(source, 'attachment.bin'), binary);
+  const options = { change: 'add-login' };
+  const preview = await planMigration(root, options);
+  assert.equal(preview.canApply, true);
+  assert.equal(new Set(preview.affected).size, preview.affected.length);
+  await submitMigration(root, options, preview.revision);
+  const feature = path.join(root, preview.items[0].feature);
+  assert.match(await fs.readFile(path.join(feature, 'context/_INDEX.md'), 'utf8'), /_INDEX\.openspec\.md/);
+  assert.match(await fs.readFile(path.join(feature, 'spec/PRD.md'), 'utf8'), /context\/_INDEX\.openspec\.md/);
+  assert.equal(await fs.readFile(path.join(feature, 'context/_INDEX.openspec.md'), 'utf8'), '# OpenSpec index\n');
+  assert.deepEqual(await fs.readFile(path.join(feature, 'context/attachment.bin')), binary);
+  await fs.writeFile(path.join(source, '_INDEX.openspec.md'), '# Collision\n');
+  await assert.rejects(planMigration(root, options), /迁移目标路径冲突/);
+});
+
+test('whitelists apply per migration subcommand', async t => {
+  const root = await project(t);
+  for (const [sub, args, rejected] of [
+    ['openspec', ['--active', '--port', '9999', '--scope', 'global'], 'port'],
+    ['openspec', ['--active', '--scope', 'global'], 'scope'],
+    ['recover', ['--change', 'add-login'], 'change'],
+    ['recover', ['--all'], 'all'],
+  ]) {
+    const result = await run(root, ['migrate', sub, '--dry-run', ...args]);
+    assert.equal(result.code, 1);
+    assert.match(result.stderr, new RegExp('--' + rejected));
+  }
+});
+
+test('a symlink in the parent of a missing target remains a preview error', { skip: process.platform === 'win32' }, async t => {
+  const root = await project(t);
+  const source = path.join(root, 'openspec/changes/add-login');
+  const options = { change: 'add-login' };
+  const preview = await planMigration(root, options);
+  await submitMigration(root, options, preview.revision);
+  const target = path.join(root, preview.items[0].feature, 'context/attachments');
+  await fs.symlink(path.join(root, 'absent'), target);
+  await fs.mkdir(path.join(source, 'attachments'));
+  await fs.writeFile(path.join(source, 'attachments/notes.md'), 'notes');
+  await assert.rejects(planMigration(root, options), /Symlink path:.*attachments/);
+});
+
+test('Markdown alignment preserves fenced headings, titled Purpose and scenario conjunctions', () => {
+  const proposal = '# Real title\n\n## Why\n\n~~~sh\n# Comment\n## Capabilities\n~~~\n';
+  const design = '## Decisions\n\n~~~sh\n## Risks\n~~~\n\nDecision outside code.\n';
+  const delta = '# Capability\n\n## Purpose\n\nRetain the capability purpose.\n\n## ADDED Requirements\n\n### Requirement: Run\n\nA user can run the job.\n\n#### Scenario: Runs\n\n- GIVEN a valid user\n- **AND** an active account\n- **WHEN** the user starts\n- AND confirms\n- **THEN** the job runs\n- **AND** the result is shown\n';
+  const result = alignChange({
+    id: 'job', featureName: '999-job', profile: 'standard', sourcePath: 'openspec/changes/job',
+    files: Object.entries({ 'proposal.md': proposal, 'design.md': design, 'specs/job/spec.md': delta })
+      .map(([relative, source]) => ({ relative, bytes: Buffer.from(source) })),
+  });
+  const outputs = new Map(result.outputs.map(output => [output.targetRel, output.bytes.toString('utf8')]));
+  const prd = outputs.get('spec/PRD.md');
+  assert.match(prd, /~~~sh\n# Comment\n## Capabilities\n~~~/);
+  assert.match(prd, /Retain the capability purpose/);
+  assert.match(prd, /Given\*\*：a valid user；并且 an active account/);
+  assert.match(prd, /When\*\*：the user starts；并且 confirms/);
+  assert.match(prd, /Then\*\*：the job runs；并且 the result is shown/);
+  assert.match(outputs.get('design/TECH_DESIGN.md'), /~~~sh\n## Risks\n~~~\n\nDecision outside code/);
+  assert.deepEqual(result.warnings, []);
+});
+
+test('cutover blocks an unscanned top-level change symlink', { skip: process.platform === 'win32' }, async t => {
+  const root = await project(t);
+  await fs.symlink(path.join(root, 'missing-change'), path.join(root, 'openspec/changes/unseen'));
+  const preview = await planMigration(root, { all: true });
+  assert.equal(preview.canApply, false);
+  assert.deepEqual(preview.actions, []);
+  assert.ok(preview.findings.some(item => item.path === 'openspec/changes/unseen' && item.severity === 'block'));
+});
+
+test('a mapping outside the Feature directory is rejected before generating updates', async t => {
+  const root = await project(t);
+  const options = { change: 'add-login' };
+  const preview = await planMigration(root, options);
+  await submitMigration(root, options, preview.revision);
+  const stateFile = path.join(root, 'mai-specs/.mai-migration/state.json');
+  const state = JSON.parse(await fs.readFile(stateFile, 'utf8'));
+  state.imports.openspec['openspec/changes/add-login'].featurePath = 'elsewhere/' + path.basename(preview.items[0].feature);
+  await fs.writeFile(stateFile, JSON.stringify(state, null, 2) + '\n');
+  const rejected = await planMigration(root, options);
+  assert.equal(rejected.canApply, false);
+  assert.deepEqual(rejected.actions, []);
+  assert.match(rejected.messages.join('\n'), /OpenSpec 映射无效/);
 });

@@ -1,8 +1,8 @@
 name: my-ai-infra
 package_name: "@easyuseai/my-ai-infra"
 license: MIT
-version: 0.0.15
-status: released
+version: 0.0.16
+status: published
 purpose: Lightweight SDD scaffolding for enterprise AI coding, with reusable assets and persistent development preferences
 repository:
   url: https://github.com/shanggqm/my-ai-infra
@@ -58,7 +58,7 @@ configuration:
   specifications_root: mai-specs/
   project_state: .my-ai-infra/state.json
   project_source: .agents/
-  adapter_strategy: relative-file-symlinks
+  adapter_strategy: shared-source-symlinks-and-managed-native-mirrors
   managed_state_version: 4
   project_runtime_rules: .agents/rules/
   bundle_baseline: ~/.my-ai-infra/bundle-state.json
@@ -68,7 +68,13 @@ configuration:
   - cursor
   - copilot
   - mcode
+  - qoder
+  - qodercn
+  - dsh
+  - antigravity
 deliverables:
+- src/tool-adapters.mjs
+- docs/qoder-deepseek.md
 - docs/workflow-skills.md
 - src/retired-prompts.mjs
 - assets/skills/my-auto-feature/SKILL.md
@@ -117,7 +123,10 @@ deliverables:
 - assets/skills/my-create-prd/references/interaction-and-copy.md
 - assets/skills/my-create-design/SKILL.md
 - assets/skills/my-render-design-html/SKILL.md
+- assets/skills/my-render-design-html/assets/review-base.css
+- assets/skills/my-render-design-html/assets/review-runtime.js
 - assets/skills/my-render-design-html/assets/templates/DESIGN_REVIEW.tmpl.html
+- assets/skills/my-render-design-html/references/host-theme-init.md
 - assets/skills/my-create-test-plan/SKILL.md
 - assets/skills/my-implement-code/SKILL.md
 - assets/skills/my-review-code/SKILL.md
@@ -142,11 +151,11 @@ validation:
   isolated: true
 publication:
   npm: published
-  previous_version: 0.0.14
+  previous_version: 0.0.15
   dist_tag: latest
   url: https://www.npmjs.com/package/@easyuseai/my-ai-infra
-  published_at: "2026-11-10T06:16:36.568Z"
-  git_tag: v0.0.15
-  source_commit: e4d8935ea791991741aefa77a4543c928c03e330
-  github_release: https://github.com/shanggqm/my-ai-infra/releases/tag/v0.0.15
-  github_published_at: "2026-11-10T06:22:16Z"
+  published_at: "2026-12-04T04:05:50.394Z"
+  git_tag: v0.0.16
+  source_commit: 1302572e593cce8d4b1c2f8ddd019b55a85e66e5
+  github_release: https://github.com/shanggqm/my-ai-infra/releases/tag/v0.0.16
+  github_published_at: "2026-12-04T04:07:31Z"
