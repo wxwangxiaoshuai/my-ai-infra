@@ -10,6 +10,7 @@
     "mcode": ".minimax/hooks/my-format.mjs",
     "qoder": ".qoder/hooks/my-format.mjs",
     "qodercn": ".qoder/hooks/my-format.mjs",
-    "antigravity": ".agents/hooks/my-format/run.mjs"
+    "antigravity": ".agents/hooks/my-format/run.mjs",
+    "workbuddy": ".codebuddy/hooks/my-format.mjs"
   }
 }

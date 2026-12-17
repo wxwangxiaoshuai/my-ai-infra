@@ -7,7 +7,7 @@ import { spawn, execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { detectFormatting, runFormatting } from '../assets/hooks/my-format/run.mjs';
 import { apply, plan, publicPlan, doctor } from '../src/project.mjs';
-import { FORMAT_CONFIGS, FORMAT_SOURCE } from '../src/format-hook.mjs';
+import { FORMAT_CONFIGS, FORMAT_SOURCE, formatConfigPaths } from '../src/format-hook.mjs';
 import { PACKAGE, setup } from '../src/store.mjs';
 import { json, readJSON, write } from '../src/fs.mjs';
 
@@ -91,7 +91,7 @@ test('no configuration leaves every host Hook configuration absent during init a
   assert.deepEqual(await fs.readdir(project), []);
   const installed = JSON.parse((await exec(process.execPath, args)).stdout);
   assert.equal(installed.complete, true);
-  for (const spec of Object.values(FORMAT_CONFIGS)) await assert.rejects(fs.lstat(path.join(project, spec.path)), { code: 'ENOENT' });
+  for (const spec of Object.values(FORMAT_CONFIGS)) for (const filePath of formatConfigPaths(spec)) await assert.rejects(fs.lstat(path.join(project, filePath)), { code: 'ENOENT' });
   await assert.rejects(fs.lstat(path.join(project, FORMAT_SOURCE)), { code: 'ENOENT' });
 });
 
@@ -101,10 +101,12 @@ test('init registers every supported host, keeps user settings, executes from th
   const originals = {};
   for (const [tool, spec] of Object.entries(FORMAT_CONFIGS)) {
     const user = { type: 'command', command: 'echo user-owned' };
-    originals[tool] = spec.named
-      ? { 'user-hook': { [spec.event]: [user] } }
-      : { customSetting: spec.path, hooks: { [spec.event]: [spec.grouped ? { hooks: [user] } : user] }, ...(spec.version ? { version: 1 } : {}) };
-    await write(project, spec.path, json(originals[tool]));
+    for (const filePath of formatConfigPaths(spec)) {
+      originals[`${tool}:${filePath}`] = spec.named
+        ? { 'user-hook': { [spec.event]: [user] } }
+        : { customSetting: filePath, hooks: { [spec.event]: [spec.grouped ? { hooks: [user] } : user] }, ...(spec.version ? { version: 1 } : {}) };
+      await write(project, filePath, json(originals[`${tool}:${filePath}`]));
+    }
   }
   const preview = publicPlan(await plan(home, project, chosen));
   assert.equal(preview.formatting.status, 'ready');
@@ -115,13 +117,15 @@ test('init registers every supported host, keeps user settings, executes from th
   assert.equal(result.discovery.filter(item => item.name === 'my-format' && item.status === 'ready').length, Object.keys(FORMAT_CONFIGS).length);
   assert.ok(result.discovery.every(item => !item.hostVerified));
   for (const [tool, spec] of Object.entries(FORMAT_CONFIGS)) {
-    const settings = await readJSON(project, spec.path);
-    if (!spec.named) assert.equal(settings.customSetting, spec.path);
-    assert.equal(handlers(settings, spec).filter(item => item.command === 'echo user-owned').length, 1);
-    const entry = handlers(settings, spec).find(item => item.command.endsWith(' --my-ai-infra-format'));
-    const execution = await hook(entry.command, root, { cwd: '/untrusted-payload-path' });
-    assert.deepEqual(execution, { code: 0, stdout: '{}\n', stderr: '' });
-    assert.equal(await fs.readFile(path.join(project, 'formatted.txt'), 'utf8'), project);
+    for (const filePath of formatConfigPaths(spec)) {
+      const settings = await readJSON(project, filePath);
+      if (!spec.named) assert.equal(settings.customSetting, filePath);
+      assert.equal(handlers(settings, spec).filter(item => item.command === 'echo user-owned').length, 1);
+      const entry = handlers(settings, spec).find(item => item.command.endsWith(' --my-ai-infra-format'));
+      const execution = await hook(entry.command, root, { cwd: '/untrusted-payload-path' });
+      assert.deepEqual(execution, { code: 0, stdout: '{}\n', stderr: '' });
+      assert.equal(await fs.readFile(path.join(project, 'formatted.txt'), 'utf8'), project);
+    }
   }
   assert.equal(await fs.readFile(path.join(project, '.prettierrc.json'), 'utf8'), '{}\n');
   const again = await apply(home, project);
@@ -136,10 +140,12 @@ test('init registers every supported host, keeps user settings, executes from th
   assert.equal((await runFormatting(project)).reason, 'no-config');
   await apply(home, project);
   for (const [tool, current] of Object.entries(FORMAT_CONFIGS)) {
-    const remaining = await readJSON(project, current.path);
-    if (current.named) assert.equal(remaining[current.named], undefined);
-    else assert.equal(remaining.customSetting, current.path);
-    assert.equal(handlers(remaining, current).length, 1);
+    for (const filePath of formatConfigPaths(current)) {
+      const remaining = await readJSON(project, filePath);
+      if (current.named) assert.equal(remaining[current.named], undefined);
+      else assert.equal(remaining.customSetting, filePath);
+      assert.equal(handlers(remaining, current).length, 1);
+    }
   }
 });
 
@@ -262,7 +268,7 @@ test('global setup never registers the project format hook', async t => {
   const { root, home } = await fixture(t), toolHome = path.join(root, 'tools');
   await fs.mkdir(toolHome);
   await setup(home, chosen.tools, toolHome, chosen.skills);
-  for (const spec of Object.values(FORMAT_CONFIGS)) await assert.rejects(fs.lstat(path.join(toolHome, spec.path)), { code: 'ENOENT' });
+  for (const spec of Object.values(FORMAT_CONFIGS)) for (const filePath of formatConfigPaths(spec)) await assert.rejects(fs.lstat(path.join(toolHome, filePath)), { code: 'ENOENT' });
   await assert.rejects(fs.lstat(path.join(toolHome, FORMAT_SOURCE)), { code: 'ENOENT' });
 });
 

@@ -1,4 +1,4 @@
-# Feature 985 实施记录
+# Feature 984 实施记录
 
 > 状态：维护者反馈已整改，真实项目样本已完成命令行验收。Codex 宿主续接待验，Feature 保持 review。
 
@@ -49,7 +49,9 @@
 
 main 合入 MiniMax Code 适配后，`991` 已被 `991-minimax-code-adapter` 占用，本 Feature 由 `991-openspec-migration` 改号为 `990-openspec-migration`，ROADMAP 与记录内的引用同步更新。
 
-本轮合入 `origin/main` 的 `c5fd4a2`。上游已登记 `986-antigravity-adapter`，降序分配器返回 `985`。在只有上游占号与 ROADMAP 的隔离目录对迁移 slug 执行 `init-feature.mjs --check`，返回 `ready: true`。迁移既有材料并更新引用后，对 `985-openspec-migration` 运行 `validate-feature.mjs`，无问题和警告。
+合入 `origin/main` 的 `c5fd4a2` 时，上游已登记 `986-antigravity-adapter`，降序分配器返回 `985`。在只有当时上游占号与 ROADMAP 的隔离目录对迁移 slug 执行 `init-feature.mjs --check`，返回 `ready: true`。材料随后放在 `985-openspec-migration`，`validate-feature.mjs` 无问题和警告。
+
+维护者复审时 main 最低号为 987，建议从当时的 `990` 改为 `986-openspec-migration`。合入 `origin/main` 的 `d05f718` 后，`986` 仍是 Antigravity，`985` 被 `985-workbuddy-adapter` 占用。降序分配器的下一空号是 `984`。本 Feature 由 `985-openspec-migration` 改为 `984-openspec-migration`。隔离目录只放上游占号与 ROADMAP 时，对 slug `openspec-migration` 执行 `init-feature.mjs` 得到 `984-openspec-migration`；`--check` 返回 `ready: true`。对改号后的目录运行 `validate-feature.mjs`，无问题和警告。
 
 ## 本轮边界复测
 
@@ -71,6 +73,10 @@ main 合入 MiniMax Code 适配后，`991` 已被 `991-minimax-code-adapter` 占
 | 去标识样本整仓切换 | 在 MAI 技术方案加入团队批注后提交。复用活动 Feature，保留批注，归档 Feature 在 BRIEF 与 ROADMAP 同步标为 done。55 个 OpenSpec 源文件的 SHA-256 前后一致。重复预览和提交无写入。 |
 | 完整公开工作区 | 迁入 5 个活动项、112 个归档项。逐项核对 BRIEF、ROADMAP、PRD 和设计摘要。693 个 OpenSpec 源文件的 SHA-256 前后一致，重复切换无写入。预览有 6 条外部引用提示及 116 条其他诊断，整仓预览无阻塞。 |
 | 隔离安装包复测 | 从通过分发检查的 tarball 离线安装，再跑去标识样本的单导入、整仓切换和重复提交，结果一致。 |
+
+## 合入 0.0.17-beta.1 后的复核（2026-12-17）
+
+合入 `d05f718` 并改号为 `984-openspec-migration` 后，迁移专项 51 项再次通过，覆盖产物基线、同名归档、源索引、子命令白名单、围栏标题、Purpose、AND 条件与父目录软链接。隔离目录只含上游占号与 ROADMAP 时，`init-feature.mjs --check` 返回 `ready: true`，去掉 `--check` 实际创建的目录是 `984-openspec-migration`。`validate-feature.mjs` 对改号后的目录返回 `valid: true`。本轮未重跑 `npm run release:check` 与浏览器回归。
 
 ## 本轮回归结果
 

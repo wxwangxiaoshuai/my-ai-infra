@@ -71,8 +71,24 @@ export const ADAPTERS = {
     description: '直接复用 .agents/ 规则、Skill 与项目角色，并接入 .agents/hooks.json 自动格式化。',
     globalDescription: '直接复用 ~/.agents/skills 全局 Skill（需 App v2.36.0+ 或 CLI v1.5.16+）；项目规则、角色与格式化通过 init / sync 接入。',
   },
+  workbuddy: {
+    label: 'WorkBuddy', aliases: ['codebuddy', 'codebuddy-code', 'workbuddy-code'], family: 'workbuddy',
+    roots: { project: '.codebuddy', global: '.codebuddy', extraProject: ['.workbuddy'], extraGlobal: ['.workbuddy'] },
+    skills: { project: '.codebuddy/skills', global: '.codebuddy/skills', extraProject: ['.workbuddy/skills'], extraGlobal: ['.workbuddy/skills'], mode: 'directory' },
+    agents: { project: '.codebuddy/agents', global: '.codebuddy/agents', extraProject: ['.workbuddy/agents'], extraGlobal: ['.workbuddy/agents'], mode: 'mirror' },
+    cleanup: [],
+    description: '同时装配 .codebuddy 与 .workbuddy 入口，覆盖 WorkBuddy Code CLI/IDE 与桌面端；支持规则、Skill、角色与自动格式化。',
+    globalDescription: '同时装配 ~/.codebuddy 与 ~/.workbuddy 全局 Skill 与角色；项目规则与自动格式化通过 init / sync 接入。',
+  },
 };
 
+export const adapterPaths = (tool, type, scope = 'project') => {
+  const entry = ADAPTERS[tool]?.[type];
+  if (!entry) return [];
+  const primary = entry[scope], extra = entry[scope === 'global' ? 'extraGlobal' : 'extraProject'] || [];
+  return [...(primary ? [primary] : []), ...extra];
+};
+export const allToolPaths = (type, scope = 'project') => [...new Set(Object.keys(ADAPTERS).flatMap(tool => adapterPaths(tool, type, scope)))];
 export const toolPaths = (type, scope = 'project') => Object.fromEntries(Object.entries(ADAPTERS).filter(([, a]) => a[type][scope]).map(([id, a]) => [id, a[type][scope]]));
 export const TOOL_LABELS = Object.fromEntries(Object.entries(ADAPTERS).map(([id, a]) => [id, a.label]));
 const aliases = Object.fromEntries(Object.entries(ADAPTERS).flatMap(([id, a]) => a.aliases.map(alias => [alias, id])));

@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { typedSources, ASSET_ROOT, SKILL_SOURCE, derivedAgent, linkTarget, collectTarget } from './assets.mjs';
-import { ADAPTERS, toolPaths } from './tool-adapters.mjs';
+import { ADAPTERS, adapterPaths, allToolPaths, toolPaths } from './tool-adapters.mjs';
 import { read } from './fs.mjs';
 
 const validName = value => typeof value === 'string' && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(value) && value.length <= 64;
@@ -50,12 +50,12 @@ export function renderAgent(agent, tool, skillPath) {
   });
   const quote = JSON.stringify;
   if (tool === 'codex') return `name = ${quote(agent.name)}\ndescription = ${quote(agent.description)}\ndeveloper_instructions = ${quote(body + '\n')}\n`;
-  const extra = tool === 'qoder' ? `model: inherit\nskills: ${quote(agent.skills)}\n` : ['claudecode', 'mcode', 'antigravity'].includes(tool) ? `skills: ${quote(agent.skills)}\n` : tool === 'copilot' ? 'include-custom-instructions: true\n' : '';
+  const extra = ['qoder', 'workbuddy'].includes(tool) ? `model: inherit\nskills: ${quote(agent.skills)}\n` : ['claudecode', 'mcode', 'antigravity'].includes(tool) ? `skills: ${quote(agent.skills)}\n` : tool === 'copilot' ? 'include-custom-instructions: true\n' : '';
   return `---\nname: ${quote(agent.name)}\ndescription: ${quote(agent.description)}\n${extra}---\n\n${body}\n`;
 }
 
 export function isManagedAgentPath(relative) {
-  for (const prefix of new Set(['.agents/agents', ...Object.values(AGENT_TOOLS)])) {
+  for (const prefix of new Set(['.agents/agents', ...allToolPaths('agents', 'project')])) {
     if (!relative.startsWith(prefix + '/')) continue;
     const suffix = prefix === AGENT_TOOLS.codex ? '.toml' : prefix === AGENT_TOOLS.copilot ? '.agent.md' : '.md';
     const filename = relative.slice(prefix.length + 1);
@@ -69,25 +69,27 @@ export function addAgentEntries(desired, agent, tools, global = false) {
   const paths = [], scope = global ? 'global' : 'project';
   const source = `${ASSET_ROOT}/agents/${agent.name}.md`;
   for (const tool of tools) {
-    const adapter = ADAPTERS[tool], directory = adapter.agents[scope];
-    if (!directory) continue;
+    const adapter = ADAPTERS[tool], directories = adapterPaths(tool, 'agents', scope);
+    if (!directories.length) continue;
     if (adapter.agents.mode === 'source') {
-      if (directory !== `${ASSET_ROOT}/agents`) throw Error('Invalid shared Agent root');
+      if (directories.some(directory => directory !== `${ASSET_ROOT}/agents`)) throw Error('Invalid shared Agent root');
       continue;
-    }
-    const target = `${directory}/${agentFilename(tool, agent.name)}`;
-    const skillRoot = adapter.agents.mode === 'file' ? adapter.skills[scope] : SKILL_SOURCE;
-    const text = renderAgent(agent, tool, skill => linkTarget(target, `${skillRoot}/${skill}/SKILL.md`));
-    if (adapter.agents.mode === 'file') {
-      collectTarget(desired, target, { kind: 'file', text }); paths.push(target); continue;
     }
     const generated = derivedAgent(tool, agent.name, agentFilename(tool, agent.name));
     const mirror = adapter.agents.mode === 'mirror';
-    collectTarget(desired, generated, { kind: 'file', text, ...(mirror ? { requires: source, expectedText: text, mirror: true } : {}) });
-    collectTarget(desired, target, mirror
-      ? { kind: 'file', text, requires: generated, expectedText: text, mirror: true }
-      : { kind: 'symlink', source: generated, target: linkTarget(target, generated) });
-    paths.push(generated, target);
+    for (const directory of directories) {
+      const target = `${directory}/${agentFilename(tool, agent.name)}`;
+      const skillRoot = adapter.agents.mode === 'file' ? adapter.skills[scope] : SKILL_SOURCE;
+      const text = renderAgent(agent, tool, skill => linkTarget(target, `${skillRoot}/${skill}/SKILL.md`));
+      if (adapter.agents.mode === 'file') {
+        collectTarget(desired, target, { kind: 'file', text }); paths.push(target); continue;
+      }
+      collectTarget(desired, generated, { kind: 'file', text, ...(mirror ? { requires: source, expectedText: text, mirror: true } : {}) });
+      collectTarget(desired, target, mirror
+        ? { kind: 'file', text, requires: generated, expectedText: text, mirror: true }
+        : { kind: 'symlink', source: generated, target: linkTarget(target, generated) });
+      paths.push(generated, target);
+    }
   }
   return [...new Set(paths)];
 }

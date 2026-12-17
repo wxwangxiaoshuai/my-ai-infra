@@ -51,8 +51,8 @@ test('debt analysis installs alone with local resources and all movable discover
     assert.deepEqual(await fs.readFile(source), await fs.readFile(path.join(PACKAGE, 'assets/skills', name, resource)));
     for (const prefix of Object.values(TOOLS)) {
       const entry = path.join(moved, prefix, name, resource);
-      if (['.minimax/skills', '.qoder/skills'].includes(prefix)) {
-        // MiniMax Code rejects a symlinked SKILL.md, so its entry links the Skill directory.
+      if (['.minimax/skills', '.qoder/skills', '.codebuddy/skills', '.workbuddy/skills'].includes(prefix)) {
+        // Directory-linked adapters link the Skill directory so SKILL.md stays a regular file.
         const directory = path.join(moved, prefix, name);
         assert.ok((await fs.lstat(directory)).isSymbolicLink());
         assert.equal(await fs.realpath(directory), await fs.realpath(path.join(moved, '.agents/skills', name)));

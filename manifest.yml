@@ -1,8 +1,8 @@
 name: my-ai-infra
 package_name: "@easyuseai/my-ai-infra"
 license: MIT
-version: 0.0.16
-status: published
+version: 0.0.17-beta.1
+status: prerelease
 purpose: Lightweight SDD scaffolding for enterprise AI coding, with reusable assets and persistent development preferences
 repository:
   url: https://github.com/shanggqm/my-ai-infra
@@ -72,6 +72,7 @@ configuration:
   - qodercn
   - dsh
   - antigravity
+  - workbuddy
 deliverables:
 - src/tool-adapters.mjs
 - docs/qoder-deepseek.md

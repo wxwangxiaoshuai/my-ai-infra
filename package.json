@@ -1,6 +1,6 @@
 {
   "name": "@easyuseai/my-ai-infra",
-  "version": "0.0.16",
+  "version": "0.0.17-beta.1",
   "description": "面向企业级 AI Coding 的轻量 SDD 脚手架，以规格驱动交付，让开发经验持续沉淀与复用。",
   "type": "module",
   "bin": {
@@ -57,7 +57,8 @@
     "cursor",
     "github-copilot",
     "minimax-code",
-    "antigravity"
+    "antigravity",
+    "workbuddy"
   ],
   "publishConfig": {
     "access": "public",

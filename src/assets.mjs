@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { ADAPTERS, toolPaths } from './tool-adapters.mjs';
+import { ADAPTERS, adapterPaths, allToolPaths } from './tool-adapters.mjs';
 import { fileURLToPath } from 'node:url';
 import { files, read, readJSON, stat, safe, hash, json } from './fs.mjs';
 
@@ -16,7 +16,7 @@ export async function pruneAssetDirectories(root, removed) {
   const directories = new Set();
   for (const relative of removed) {
     const boundary = relative.split('/')[0];
-    if (!relativePath(relative) || !['.agents', ...Object.values(ADAPTERS).flatMap(a => Object.values(a.roots))].includes(boundary)) continue;
+    if (!relativePath(relative) || !['.agents', ...allToolPaths('roots', 'project'), ...allToolPaths('roots', 'global')].includes(boundary)) continue;
     // Only visit ancestors of removed managed files; keep host roots and user contents.
     for (let parent = path.posix.dirname(relative); parent.startsWith(boundary + '/'); parent = path.posix.dirname(parent)) directories.add(parent);
   }
@@ -32,12 +32,14 @@ export const relativePath = value => typeof value === 'string' && value.length >
 export const linkTarget = (entry, source) => path.posix.relative(path.posix.dirname(entry), source);
 export const derivedAgent = (tool, name, filename) => `${ASSET_ROOT}/.generated/${ADAPTERS[tool]?.family || tool}/agents/${filename}`;
 export function sourceForEntry(relative) {
-  for (const prefix of new Set([...Object.values(toolPaths('skills')), ...Object.values(toolPaths('skills', 'global'))])) {
+  for (const prefix of new Set([...allToolPaths('skills', 'project'), ...allToolPaths('skills', 'global')])) {
     if (relative.startsWith(prefix + '/')) return relative.replace(prefix, SKILL_SOURCE);
   }
-  for (const [tool, prefix] of Object.entries(toolPaths('agents'))) {
+  for (const tool of Object.keys(ADAPTERS)) {
     if (ADAPTERS[tool].agents.mode === 'source') continue;
-    if (relative.startsWith(prefix + '/')) return derivedAgent(tool, null, relative.slice(prefix.length + 1));
+    for (const prefix of new Set([...adapterPaths(tool, 'agents', 'project'), ...adapterPaths(tool, 'agents', 'global')])) {
+      if (relative.startsWith(prefix + '/')) return derivedAgent(tool, null, relative.slice(prefix.length + 1));
+    }
   }
   return null;
 }
@@ -45,10 +47,13 @@ export function assetSourcePath(relative) {
   return relativePath(relative) && relative.startsWith(ASSET_ROOT + '/') && relative.slice(ASSET_ROOT.length + 1).split('/').length >= 2;
 }
 export function validDestination(relative, tool, global = false) {
-  const root = ADAPTERS[tool]?.roots[global ? 'global' : 'project'];
-  const prefix = root && root + '/';
-  // Shared configuration files are owned by the user, never entire-file asset aliases.
-  return prefix && relativePath(relative) && relative.startsWith(prefix) && relative.slice(prefix.length).includes('/') && !relative.startsWith(prefix+'skills/') && !relative.startsWith(prefix+'agents/') && !relative.startsWith(prefix+'rules/') && !relative.startsWith(prefix+'.generated/');
+  const roots = adapterPaths(tool, 'roots', global ? 'global' : 'project');
+  if (!roots.length || !relativePath(relative)) return false;
+  return roots.some(root => {
+    const prefix = root + '/';
+    // Shared configuration files are owned by the user, never entire-file asset aliases.
+    return relative.startsWith(prefix) && relative.slice(prefix.length).includes('/') && !relative.startsWith(prefix+'skills/') && !relative.startsWith(prefix+'agents/') && !relative.startsWith(prefix+'rules/') && !relative.startsWith(prefix+'.generated/');
+  });
 }
 export async function sourceRoots(home, type) {
   const current = path.join(home,'assets',type), legacy = path.join(home,type);
@@ -151,20 +156,22 @@ export function collectTarget(desired, target, output) {
 export function addSkillEntries(desired, tools, names, global = false) {
   const sourceFiles = [...desired].filter(([source, output]) => source.startsWith(SKILL_SOURCE + '/') && output.kind === 'file');
   for (const tool of tools) {
-    const spec = ADAPTERS[tool].skills, prefix = spec[global ? 'global' : 'project'];
+    const spec = ADAPTERS[tool].skills, prefixes = adapterPaths(tool, 'skills', global ? 'global' : 'project');
     if (spec.mode === 'source') {
-      if (prefix !== SKILL_SOURCE) throw Error('Invalid shared Skill root');
+      if (prefixes.some(prefix => prefix !== SKILL_SOURCE)) throw Error('Invalid shared Skill root');
       continue;
     }
-    if (spec.mode === 'directory') {
-      for (const name of names) {
-        const source = `${SKILL_SOURCE}/${name}`, target = `${prefix}/${name}`;
-        collectTarget(desired, target, { kind: 'symlink', source, target: linkTarget(target, source), requires: `${source}/SKILL.md` });
-      }
-    } else {
-      for (const [source] of sourceFiles) {
-        const target = source.replace(SKILL_SOURCE + '/', prefix + '/');
-        collectTarget(desired, target, { kind: 'symlink', source, target: linkTarget(target, source) });
+    for (const prefix of prefixes) {
+      if (spec.mode === 'directory') {
+        for (const name of names) {
+          const source = `${SKILL_SOURCE}/${name}`, target = `${prefix}/${name}`;
+          collectTarget(desired, target, { kind: 'symlink', source, target: linkTarget(target, source), requires: `${source}/SKILL.md` });
+        }
+      } else {
+        for (const [source] of sourceFiles) {
+          const target = source.replace(SKILL_SOURCE + '/', prefix + '/');
+          collectTarget(desired, target, { kind: 'symlink', source, target: linkTarget(target, source) });
+        }
       }
     }
   }

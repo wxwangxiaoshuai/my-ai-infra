@@ -5,7 +5,7 @@ import { readLink, safe, stat, hash, json, write } from './fs.mjs';
 import { equalEntry, putEntry } from './entries.mjs';
 import { ASSET_ROOT, SKILL_SOURCE } from './assets.mjs';
 import { isManagedAgentPath } from './agents.mjs';
-import { toolPaths } from './tool-adapters.mjs';
+import { allToolPaths } from './tool-adapters.mjs';
 
 export function conflictPolicy(value = 'abort') {
   if (!['merge', 'replace', 'abort'].includes(value)) throw Error('Invalid conflict policy; use merge, replace or abort');
@@ -48,7 +48,7 @@ export function pathInspector(root) {
         let before;
         try { before = await inspectEntry(root, parent); }
         catch (error) { blockers.set(parent,{path:parent,action:'conflict',before:null,after:null,blocker:true,unreadable:true,reason:`无法完整备份父路径：${error.message}`}); return null; }
-        const adapter = Object.values(toolPaths('skills')).find(prefix => parent === prefix || parent.startsWith(prefix + '/'));
+        const adapter = allToolPaths('skills').find(prefix => parent === prefix || parent.startsWith(prefix + '/'));
         const canonical = adapter && parent.replace(adapter,SKILL_SOURCE);
         const legacy = adapter && adapter !== '.agents/skills' ? parent.replace(adapter,'.agents/skills') : null;
         if (before.kind === 'symlink' && canonical && [canonical,legacy].filter(Boolean).some(target=>path.resolve(root,path.dirname(parent),before.target) === path.resolve(root,target))) {

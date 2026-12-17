@@ -9,7 +9,7 @@
 
 my-ai-infra 汲取开源社区在规格驱动开发（SDD）与 Agent 工作流上的实践，将需求、设计、评审、编码与验收串成一条清晰的交付路径。围绕中文开发者的需求表达、技术设计与评审习惯深度调优内置 Skill，简单接入现有项目，让开发偏好与可复用资产随实践持续积累。
 
-当前版本支持 **Codex · Claude Code · Cursor · GitHub Copilot · MiniMax Code · Qoder CLI / CN · DeepSeek Harness · Antigravity**。Qoder 与 DeepSeek 的能力范围与验收说明见 [接入说明](docs/qoder-deepseek.md)。
+当前版本支持 **Codex · Claude Code · Cursor · GitHub Copilot · MiniMax Code · Qoder CLI / CN · DeepSeek Harness · Antigravity · WorkBuddy**。Qoder 与 DeepSeek 的能力范围与验收说明见 [接入说明](docs/qoder-deepseek.md)。
 
 ## 少一点配置，多一点交付
 

@@ -80,7 +80,7 @@ for (const { name, skill } of roles) {
     assert.equal(await fs.readFile(dependency, 'utf8'), await fs.readFile(new URL(`../assets/skills/${skill}/SKILL.md`, import.meta.url), 'utf8'));
     if (tool === 'claudecode') assert.ok(text.includes(`skills: ["${skill}"]`));
     if (tool === 'copilot') assert.ok(text.includes('include-custom-instructions: true'));
-    if (tool === 'qoder' || tool === 'qodercn') {
+    if (['qoder', 'qodercn', 'workbuddy'].includes(tool)) {
       assert.match(text, /^model: inherit$/m);
       assert.ok(text.includes(`skills: ["${skill}"]`));
       assert.ok((await fs.lstat(file)).isFile());

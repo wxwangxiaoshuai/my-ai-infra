@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { ADAPTERS, toolCapabilities } from './tool-adapters.mjs';
+import { ADAPTERS, adapterPaths, allToolPaths, toolCapabilities } from './tool-adapters.mjs';
 import { catalog, config, defaults, PACKAGE, seed, TOOLS, skillName } from './store.mjs';
 import { SHORTCUT_SKILLS, normalizeText } from './names.mjs';
 import { files, hash, json, locked, read, readJSON, safe, stat, write } from './fs.mjs';
@@ -60,7 +60,7 @@ function conflictError(p) {
 }
 function validateManaged(relative, entry) {
   if (path.posix.normalize(relative) !== relative || relative.includes('\\')) throw Error(`Invalid managed path: ${relative}`);
-  const prefix = Object.values(TOOLS).find(prefix => relative.startsWith(prefix + '/'));
+  const prefix = allToolPaths('skills').find(prefix => relative.startsWith(prefix + '/'));
   const agentPath = isManagedAgentPath(relative);
   const center = assetSourcePath(relative);
   const extension = Object.keys(TOOLS).some(tool=>validDestination(relative,tool));
@@ -163,7 +163,7 @@ export async function plan(home, project, override, options = {}) {
     migrations.set(relative, { legacy, before, customized, incoming: output.text });
     if (customized && policy !== 'replace' && !relative.startsWith(ASSET_ROOT + '/.generated/')) output.text = before.text;
   }
-  const ignored = ['/.agents/.generated/', '/.my-ai-infra/', '/.my-ai-infra-recovery-*/', ...selected.skills.map(name => `/${TOOLS.codex}/${name}/`), ...selected.tools.filter(tool => tool !== 'codex').flatMap(tool => selected.skills.map(name => `/${TOOLS[tool]}/${name}/`))];
+  const ignored = ['/.agents/.generated/', '/.my-ai-infra/', '/.my-ai-infra-recovery-*/', ...selected.skills.map(name => `/${TOOLS.codex}/${name}/`), ...selected.tools.filter(tool => tool !== 'codex').flatMap(tool => adapterPaths(tool, 'skills').flatMap(prefix => selected.skills.map(name => `/${prefix}/${name}/`)))];
   ignored.push(...[...desired.keys()].map(relative => '/' + relative), ...agentPaths.map(relative => '/' + relative), ...[...desired].filter(([,v])=>v.kind==='symlink').map(([p])=>'/'+p));
   ignored.push(...formatHooks.actions.filter(action => action.before === null && action.after?.kind === 'file').map(action => '/' + action.path));
   desired.set('.gitignore', { text: `# ${START}\n${[...new Set(ignored)].join('\n')}\n# ${END}`, kind: 'block' });
@@ -351,7 +351,8 @@ export async function doctor(home, project) {
   const issues = p.actions.filter(a => !['noop', 'preserve'].includes(a.action)).map(({ path, action, reason }) => ({ path, action, ...(reason ? { reason } : {}) }));
   const discovery = discoveryEntries(p,'doctor');
   for (const entry of discovery.filter(entry => entry.status === 'needs-sync')) {
-    if (!issues.some(issue => issue.path === entry.path)) issues.push({path:entry.path,action:'check',reason:'入口或其依赖与预期不一致，请核对 discovery 并重新同步。'});
+    const entryTargets = entry.paths || [entry.path];
+    if (!issues.some(issue => entryTargets.includes(issue.path))) issues.push({path:entry.path,action:'check',reason:'入口或其依赖与预期不一致，请核对 discovery 并重新同步。'});
   }
   return { healthy: issues.length === 0, issues, discovery, capabilities: toolCapabilities(p.config.tools) };
 }

@@ -250,7 +250,7 @@ test('CLI aliases save canonical IDs and each new adapter initializes independen
     assert.equal(result.nextSteps[0].tool, tool);
     assert.doesNotMatch(result.nextSteps[0].message, /undefined/);
   }
-  assert.equal(Object.keys(TOOLS).length, 9);
+  assert.equal(Object.keys(TOOLS).length, 10);
 });
 
 test('shared output collisions still fail and extension manifests reject shared configuration targets', () => {

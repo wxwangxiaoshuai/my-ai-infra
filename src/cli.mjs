@@ -18,7 +18,7 @@ import { TOOL_LABELS, canonicalTool } from './tool-adapters.mjs';
 
 const HELP = `my-ai-infra · 个人 AI Coding / SDD 工具
 
-mai setup [--tools codex,claudecode,cursor,copilot,mcode,qoder,qodercn,dsh,antigravity]
+mai setup [--tools codex,claudecode,cursor,copilot,mcode,qoder,qodercn,dsh,antigravity,workbuddy]
 mai init [--project PATH] [--tools ...] [--dry-run]
 mai plan [--project PATH] [--tools ...]
 mai sync [--project PATH] [--tools ...] [--dry-run]

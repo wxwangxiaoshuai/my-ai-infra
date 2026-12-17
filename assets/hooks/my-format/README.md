@@ -9,4 +9,4 @@
 
 完整安装与运行契约见发行包的 `docs/format-hooks.md`。此目录安装到目标项目后，不依赖源仓库文件或额外 npm 包。
 
-Qoder CLI / CN 共用项目 Stop 注册；Antigravity 注册在 `.agents/hooks.json` 的 `my-ai-infra-format.Stop`；DeepSeek Harness 当前不自动注册格式化 Hook，能力摘要会显示限制。
+Qoder CLI / CN 共用项目 Stop 注册；Antigravity 注册在 `.agents/hooks.json` 的 `my-ai-infra-format.Stop`；WorkBuddy 同时注册在 `.codebuddy/settings.json` 与 `.workbuddy/settings.json` 的 `Stop`；DeepSeek Harness 当前不自动注册格式化 Hook，能力摘要会显示限制。

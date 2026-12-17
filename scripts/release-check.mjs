@@ -153,6 +153,12 @@ try {
   ensure((await fs.lstat(minimaxEntry)).isSymbolicLink(), 'MiniMax Code Skill entry is missing');
   ensure(await fs.realpath(minimaxEntry) === await fs.realpath(path.join(project, '.agents/skills/my-init-repo-memory')), 'MiniMax Code Skill entry does not point at the canonical source');
   ensure(!(await fs.lstat(path.join(minimaxEntry, 'SKILL.md'))).isSymbolicLink(), 'MiniMax Code SKILL.md must stay a real file');
+  for (const wbRoot of ['.codebuddy', '.workbuddy']) {
+    const wbEntry = path.join(project, wbRoot, 'skills/my-init-repo-memory');
+    ensure((await fs.lstat(wbEntry)).isSymbolicLink(), `WorkBuddy Skill entry is missing: ${wbRoot}`);
+    ensure(await fs.realpath(wbEntry) === await fs.realpath(path.join(project, '.agents/skills/my-init-repo-memory')), `WorkBuddy Skill entry does not point at the canonical source: ${wbRoot}`);
+    ensure((await fs.lstat(path.join(project, wbRoot, 'agents/code-review.md'))).isFile(), `WorkBuddy Agent mirror must be a regular file: ${wbRoot}`);
+  }
   await fs.access(path.join(project, '.minimax/agents')).then(() => { throw Error('MiniMax Code project Agent entries were installed'); }, error => { if (error.code !== 'ENOENT') throw error; });
   pass('Installed CLI init discards old Prompts and installs current workflow Skills');
   ensure(JSON.parse((await run('mai', ['doctor'], globalOptions)).stdout).healthy, 'Global mai init did not initialize the current directory');
@@ -237,6 +243,11 @@ try {
   const agyHook = JSON.parse(await fs.readFile(path.join(formatProject, '.agents/hooks.json'), 'utf8'));
   const agyHandler = agyHook['my-ai-infra-format']?.Stop?.find(item => item.command.endsWith(' --my-ai-infra-format'));
   ensure(agyHandler && agyHandler.timeout === 30, 'Antigravity format Hook registration is invalid');
+  for (const wbSettings of ['.codebuddy/settings.json', '.workbuddy/settings.json']) {
+    const wbHook = JSON.parse(await fs.readFile(path.join(formatProject, wbSettings), 'utf8'));
+    const wbHandler = wbHook.hooks?.Stop?.flatMap(group => group.hooks).find(item => item.command.endsWith(' --my-ai-infra-format'));
+    ensure(wbHandler && wbHandler.timeout === 30, `WorkBuddy format Hook registration is invalid: ${wbSettings}`);
+  }
   await fs.access(path.join(formatProject, 'formatted.txt')).then(() => { throw Error('Init ran formatting unexpectedly'); }, error => { if (error.code !== 'ENOENT') throw error; });
   const formatHook = path.join(formatProject, '.agents/hooks/my-format/run.mjs');
   const formatted = await runFormatHook(formatHook, temp);

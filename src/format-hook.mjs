@@ -7,6 +7,7 @@ export const FORMAT_SOURCE = '.agents/hooks/my-format/run.mjs';
 export const FORMAT_CONFIGS = {
   qoder: { path: '.qoder/settings.json', event: 'Stop', grouped: true, timeout: 30 },
   qodercn: { path: '.qoder/settings.json', event: 'Stop', grouped: true, timeout: 30 },
+  workbuddy: { path: '.codebuddy/settings.json', extraPaths: ['.workbuddy/settings.json'], event: 'Stop', grouped: true, timeout: 30 },
   codex: { path: '.codex/hooks.json', event: 'Stop', grouped: true },
   claudecode: { path: '.claude/settings.json', event: 'Stop', grouped: true },
   cursor: { path: '.cursor/hooks.json', event: 'stop', version: 1 },
@@ -14,6 +15,7 @@ export const FORMAT_CONFIGS = {
   mcode: { path: '.minimax/hooks.json', event: 'Stop', grouped: true, timeout: 10 },
   antigravity: { path: '.agents/hooks.json', event: 'Stop', named: 'my-ai-infra-format' },
 };
+export const formatConfigPaths = spec => [spec.path, ...(spec.extraPaths || [])];
 // MiniMax Code accepts a handler timeout of 1 to 10 seconds; other hosts allow 30.
 const DEFAULT_TIMEOUT = 30;
 const marker = ' --my-ai-infra-format';
@@ -26,7 +28,7 @@ function handler(root, timeout = DEFAULT_TIMEOUT) {
 }
 
 export function validFormatState(relative, entry) {
-  const spec = Object.values(FORMAT_CONFIGS).find(item => item.path === relative);
+  const spec = Object.values(FORMAT_CONFIGS).find(item => formatConfigPaths(item).includes(relative));
   if (!spec) return false;
   return entry?.kind === 'file' && object(entry.formatHook) && owned(entry.formatHook) && entry.formatHook.type === 'command' && entry.formatHook.timeout === (spec.timeout ?? DEFAULT_TIMEOUT);
 }
@@ -35,12 +37,21 @@ export function validFormatState(relative, entry) {
 // remain user-owned even though normal backup/revision/rollback covers the file.
 export async function formatHookActions(root, tools, enabled, previous, inspect) {
   const actions = [], nextFiles = {}, registrations = {};
+  const recordRegistration = (tool, filePath) => {
+    registrations[tool] = registrations[tool]
+      ? [...(Array.isArray(registrations[tool]) ? registrations[tool] : [registrations[tool]]), filePath]
+      : filePath;
+  };
   const grouped = new Map();
-  for (const [tool, spec] of Object.entries(FORMAT_CONFIGS)) {
-    const group = grouped.get(spec.path);
-    if (group && !isDeepStrictEqual(group.spec, spec)) throw Error(`Conflicting Hook schemas: ${spec.path}`);
-    if (group) group.tools.push(tool);
-    else grouped.set(spec.path, { spec, tools: [tool] });
+  for (const [tool, rawSpec] of Object.entries(FORMAT_CONFIGS)) {
+    const { extraPaths, ...baseSpec } = rawSpec;
+    for (const filePath of formatConfigPaths(rawSpec)) {
+      const spec = { ...baseSpec, path: filePath };
+      const group = grouped.get(spec.path);
+      if (group && !isDeepStrictEqual(group.spec, spec)) throw Error(`Conflicting Hook schemas: ${spec.path}`);
+      if (group) group.tools.push(tool);
+      else grouped.set(spec.path, { spec, tools: [tool] });
+    }
   }
   for (const { spec, tools: members } of grouped.values()) {
     const selected = members.filter(tool => tools.includes(tool));
@@ -100,13 +111,13 @@ export async function formatHookActions(root, tools, enabled, previous, inspect)
       const action = { path: spec.path, before, after, action: after?.text === before?.text ? 'noop' : before === null ? 'create' : 'update', note: active ? '合并项目格式化 Hook，保留其他宿主设置' : '撤回项目格式化 Hook，保留其他宿主设置' };
       if (active) {
         action.requires = FORMAT_SOURCE;
-        for (const tool of selected) registrations[tool] = spec.path;
+        for (const tool of selected) recordRegistration(tool, spec.path);
         nextFiles[spec.path] = { kind: 'file', hash: hash(after.text), formatHook: wanted };
       }
       actions.push(action);
     } catch (error) {
       actions.push({ path: spec.path, action: 'conflict', before, after: before, unreadable: true, reason: `格式化 Hook 未注册：${error.message}` });
-      if (active) for (const tool of selected) registrations[tool] = spec.path;
+      if (active) for (const tool of selected) recordRegistration(tool, spec.path);
     }
   }
   return { actions, nextFiles, registrations };

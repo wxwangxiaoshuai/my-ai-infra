@@ -1,0 +1,39 @@
+{
+  "capturedAt": "2026-12-08",
+  "repoBaseline": {
+    "package": "@easyuseai/my-ai-infra",
+    "version": "0.0.16",
+    "commit": "c5fd4a2"
+  },
+  "upstreamBaseline": {
+    "workbuddyDesktop": {
+      "version": "5.11.4",
+      "docs": "https://www.workbuddy.ai/docs/zh/workbuddy/",
+      "userConfigDir": "~/.workbuddy",
+      "projectConfigDirSplit": {
+        "sinceCli": "2.48.0",
+        "dirName": ".workbuddy",
+        "hostVerified": false
+      }
+    },
+    "workbuddyCodeCli": {
+      "package": "@tencent-ai/codebuddy-code",
+      "version": "2.190.0",
+      "docs": "https://www.codebuddy.ai/docs/zh/cli/",
+      "projectConfigDir": ".codebuddy",
+      "userConfigDir": "~/.codebuddy",
+      "rulesFallback": "AGENTS.md (when CODEBUDDY.md is absent)",
+      "skillsFollowSymlinks": true,
+      "agentsRejectExternalSymlinks": true,
+      "agentSkillsAcceptsArray": true,
+      "stopHookSchema": "grouped (Claude Code compatible), timeout seconds (default 60)"
+    },
+    "workbuddyCodeIde": {
+      "version": "5.0+",
+      "docs": "https://www.codebuddy.ai/docs/zh/ide/",
+      "projectConfigDir": ".codebuddy",
+      "userConfigDir": "~/.codebuddy",
+      "rulesFallback": "AGENTS.md (when CODEBUDDY.md is absent)"
+    }
+  }
+}
