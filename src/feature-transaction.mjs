@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { safe, stat } from './fs.mjs';
 import { acquireWorkspaceLock, lockPath } from './migrations/workspace.mjs';
 
@@ -256,7 +256,66 @@ export function publicPlan(plan) {
   };
 }
 
-export async function planRecovery(root, project) {
+async function readRecovery(root) {
+  const file = path.join(lockPath(root), 'recovery.json');
+  let info;
+  try { info = await fs.lstat(file); } catch (error) { if (error.code === 'ENOENT') return null; throw error; }
+  if (info.isSymbolicLink() || !info.isFile()) throw conflict(`恢复互斥记录不是普通文件：${file}`);
+  try { return JSON.parse(await fs.readFile(file, 'utf8')); } catch { throw conflict(`恢复互斥记录不可读：${file}。请人工核对，不要删除公共锁。`); }
+}
+function recoverable(record) {
+  if (!record || !Number.isInteger(record.pid) || record.pid <= 0 || typeof record.token !== 'string' || !record.token) return null;
+  return alive(record.pid);
+}
+function assertRecoveryIdle(record, resumeToken) {
+  const running = recoverable(record);
+  if (record && running === null) throw conflict('恢复进程身份无法核实。请人工核对锁目录，不要删除公共锁。');
+  if (running && !(record.pid === process.pid && resumeToken && record.token === resumeToken)) throw conflict(`恢复正在进行（进程 ${record.pid}）。请待其结束后重试。`);
+}
+async function claimRecovery(root) {
+  const lock = lockPath(root);
+  const file = path.join(lock, 'recovery.json');
+  const token = randomUUID();
+  const body = JSON.stringify({ token, pid: process.pid }) + '\n';
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    try {
+      await fs.writeFile(file, body, { flag: 'wx', mode: 0o600 });
+      const written = await readRecovery(root);
+      if (written?.token !== token || written.pid !== process.pid) throw conflict('恢复互斥记录与本次进程不一致。请人工核对锁目录。');
+      return token;
+    } catch (error) {
+      if (error.exitCode) throw error;
+      if (error.code !== 'EEXIST') throw error;
+      const current = await readRecovery(root);
+      if (!current) continue;
+      assertRecoveryIdle(current);
+      const stale = path.join(lock, `recovery.json.stale-${current.token}`);
+      try { await fs.rename(file, stale); }
+      catch (renameError) { if (renameError.code !== 'ENOENT') throw renameError; continue; }
+      const retired = await readRecoveryFile(stale);
+      if (retired?.pid !== current.pid || retired?.token !== current.token) {
+        try { await fs.link(stale, file); } catch { /* 新的恢复记录已经发布 */ }
+        await fs.rm(stale, { force: true });
+      }
+    }
+  }
+  throw conflict('无法取得恢复互斥。请核对锁目录后重试。');
+}
+async function readRecoveryFile(file) {
+  try { return JSON.parse(await fs.readFile(file, 'utf8')); } catch (error) { if (error.code === 'ENOENT') return null; throw error; }
+}
+async function releaseRecovery(root, token) {
+  const lock = lockPath(root);
+  const current = await readRecovery(root);
+  if (current?.token === token && current.pid === process.pid) await fs.rm(path.join(lock, 'recovery.json'), { force: true });
+  const names = await fs.readdir(lock).catch(error => error.code === 'ENOENT' ? [] : Promise.reject(error));
+  for (const name of names) {
+    if (name.startsWith('recovery.json.stale-')) await fs.rm(path.join(lock, name), { force: true });
+  }
+}
+
+export async function planRecovery(root, project, options = {}) {
+  assertRecoveryIdle(await readRecovery(root), options.resumeToken);
   const pending = await pendingInfo(root);
   if (!pending) return { operation: 'recover', canApply: false, unchanged: true, messages: ['没有未完成的迁移，无须恢复。'], findings: [], actions: [], revision: null };
   if (!pending.journal) throw conflict(`恢复日志不可读：${pending.directory}。请按备份逐路径核对，不要删除公共锁。`);
@@ -278,18 +337,31 @@ export async function planRecovery(root, project) {
   };
 }
 
-export async function submitRecovery(root, expectedRevision) {
+export async function submitRecovery(root, expectedRevision, hooks = {}) {
   const plan = await planRecovery(root);
   if (!plan.canApply) return plan;
   if (plan.revision !== expectedRevision) throw conflict('项目内容自预览后已变化，未执行迁移。请重新预览。');
-  const pending = await pendingInfo(root);
   const owner = await readOwner(root);
   if (owner && alive(owner.pid)) throw conflict(`原操作进程 ${owner.pid} 仍在运行，不能恢复。`);
-  if (pending.committed) {
-    await fs.rm(pending.directory, { recursive: true, force: true });
-  } else await rollback(root, pending.directory);
-  const lock = lockPath(root);
-  await fs.rm(path.join(lock, 'owner.json'), { force: true });
-  await fs.rmdir(lock).catch(error => { if (!['ENOENT', 'ENOTEMPTY'].includes(error.code)) throw error; });
-  return { ...plan, applied: true, messages: ['已恢复到可继续预览的状态。'] };
+  const token = await claimRecovery(root);
+  if (hooks.afterClaim) await hooks.afterClaim();
+  let started = false;
+  try {
+    const again = await planRecovery(root, undefined, { resumeToken: token });
+    if (!again.canApply || again.revision !== expectedRevision) throw conflict('项目内容自预览后已变化，未执行迁移。请重新预览。');
+    const pending = await pendingInfo(root);
+    const ownerNow = await readOwner(root);
+    if (ownerNow && alive(ownerNow.pid)) throw conflict(`原操作进程 ${ownerNow.pid} 仍在运行，不能恢复。`);
+    started = true;
+    if (pending.committed) await fs.rm(pending.directory, { recursive: true, force: true });
+    else await rollback(root, pending.directory);
+    await releaseRecovery(root, token);
+    const lock = lockPath(root);
+    await fs.rm(path.join(lock, 'owner.json'), { force: true });
+    await fs.rmdir(lock).catch(error => { if (!['ENOENT', 'ENOTEMPTY'].includes(error.code)) throw error; });
+    return { ...again, applied: true, messages: ['已恢复到可继续预览的状态。'] };
+  } catch (error) {
+    if (!started) await releaseRecovery(root, token);
+    throw error;
+  }
 }

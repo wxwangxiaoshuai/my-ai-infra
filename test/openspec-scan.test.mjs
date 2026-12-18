@@ -19,6 +19,7 @@ test('source scan is read-only, scoped, includes binary material and rejects lin
   const one = await scanOpenSpec(root, { change: 'a' });
   assert.deepEqual(one.selection.ids, ['a']);
   assert.deepEqual(one.files.map(f => f.path), ['openspec/changes/a/.openspec.yaml', 'openspec/changes/a/image.bin', 'openspec/changes/a/tasks.md']);
+  assert.deepEqual(one.specs.map(f => f.path), ['openspec/specs/auth/spec.md']);
   assert.equal(one.files[1].size, 2);
   assert.equal(one.metadata.a.supported, true);
   const all = await scanOpenSpec(root, { all: true });

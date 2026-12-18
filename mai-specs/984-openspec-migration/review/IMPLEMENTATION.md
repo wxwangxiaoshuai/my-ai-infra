@@ -87,6 +87,12 @@ main 合入 MiniMax Code 适配后，`991` 已被 `991-minimax-code-adapter` 占
 | `npm run test:web` | 9 组浏览器回归通过，含 1440、1280、390、375 四种宽度。 |
 | 规格与差异检查 | 新 Feature 路径和本地文档链接有效。相对最新 main 的 PR 差异通过 `git diff --check`，清理了无调用的预览模块及其测试。 |
 
+## P1-7 与 P1-8（2026-12-18）
+
+- `changes/` 没有活动 change 和归档 change 时，`.DS_Store`、README 或其他非目录条目使 `--all` 列出路径并阻塞，不写 `state.json`，维护权保持 OpenSpec。同一目录里已有可迁移 change 时，`.DS_Store` 不单独阻断；软链接和特殊文件仍然阻断。
+- 目录自身没有提案、设计、任务或 `specs/*/spec.md`，材料只在子目录中时，单变更导入和整仓切换都阻塞，不建立 Feature。补上顶层提案后可以继续导入。
+- 用法说明已改为上述预览结果。`npm run verify` 退出码 0，367 项测试通过。本段不关闭代码评审，Codex 宿主接续仍待验证。
+
 ## 偏差与未验证
 
 - revision 含解析后的项目根、`openspec/changes` 的直接成员、发现项和动作前后摘要。嵌套空目录、布局 `initialFiles` 没有单独字段；已选文件的内容变化仍会改变动作摘要。

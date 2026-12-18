@@ -2,12 +2,215 @@
 
 | 项 | 值 |
 |---|---|
-| 日期 | 2026-11-10 初评；同日复评 P1-1 至 P1-4 |
-| 结论 | 有条件合并。四条 P1 已关闭，不再退回实现；2026-11-12 复审见下节 |
-| 比较基线 | HEAD `9c436d2ad920d9711f05776ea79b84b5cfd2c859`，评审对象是未提交工作区 |
+| 日期 | 2026-12-18 复评关闭 P1-7、P1-8。此前同日缺口复查、四条 P2、2026-12-17 复评、2026-11-10 初评与 2026-11-12 复审保留在下文 |
+| 结论 | 有条件合并。P1-7 与 P1-8 已关闭，没有新的阻断缺陷。条件是合入当前工作区，而不是只合入 HEAD `4b2fb0e`；Codex 宿主续接完成前，Feature 984 不视为验收通过。P2-5、P2-6 仍开放且不阻断 |
+| 比较基线 | merge-base `d05f718a43253bb0e2c63871131775176a7fb590`，HEAD `4b2fb0e61fc01b84e75aa87c4c40e1dc5ba4d605`。本轮结论针对工作区，指纹见「复评」。HEAD 仍不含这些修复 |
 | 需求来源 | `spec/PRD.md`（standard）。方案为 `design/TECH_DESIGN.md`、`design/CODE_DESIGN.md`。方案评审最新结论为有条件通过 |
 
-个人记忆召回为空，未写入新记忆。`.my-ai-infra.json`、受管 `.gitignore` 片段、`.idea/` 和 `CLAUDE.md` 是本地工具状态，不纳入本结论。
+个人记忆召回：`memory recall --scene code-review` 返回 `bound: false`、条目为空。未写入新记忆。工作区里未提交的 `.gitignore`（增加 `.claude`、`.idea`、`CLAUDE.md`）和未跟踪的 `灵枢AI智能经营登录页.png` 与迁移实现无关，不纳入本结论。
+
+## 复评（2026-12-18）
+
+对照上一节的 P1-7、P1-8。修复仍在 HEAD `4b2fb0e` 之上，尚未提交。
+
+| 文件 | git hash-object |
+|---|---|
+| `src/feature-migration.mjs` | `bf62ac6e3acdcd605729aed6dc7abd64551f41c0` |
+| `test/feature-migration.test.mjs` | `caad46d836330281c08b7077132cf1c7dd48e805` |
+| `docs/usage.md` | `26d1e11f0f83685a4a62686603d0c1414f0f0a6e` |
+
+### P1-7 已关闭
+
+- 修复：`planMigration` 106–109 行。没有活动 change、也没有归档 change 时，`--all` 把 `changes/` 下的非目录成员逐条记为阻塞，`authority` 保持 `openspec`，动作为空。真正的空目录仍返回「无可迁移项」。已有可迁移 change 时，121–122 行继续阻断软链接和特殊文件；普通文件不单独阻断。
+- 复验：仓库根目录隔离探针。只有 `.DS_Store`、只有 `README.md`、空 `archive/` 加 `.DS_Store`、fifo、只有顶层软链接，五种 `--all` 都是 `canApply: false`、`authority: openspec`、动作为空，`mai-specs/` 为 ENOENT。对 `.DS_Store` 用预览给出的 revision 调用 `submitMigration`，抛出「未执行迁移」，目录仍不存在。CLI `--all --dry-run` 退出码 2，`submit` 为 null。
+- 已有差量 change 再加顶层 `.DS_Store` 时，`--all` 仍 `canApply: true`、`created` 为 1、`authority` 为 `mai`。这符合「没有可迁移 change 才不得接管」。不重新打开 P1-7。
+- 仓库根目录 `node --test test/feature-migration.test.mjs` 退出码 0，44 项通过。其中包含非 change 条目、特殊文件、空目录和顶层软链接。
+
+### P1-8 已关闭
+
+- 修复：`nestedChangeOnly`（55–59 行）与 `planChange`（193–196 行）。目录自身没有提案、设计、任务或 `specs/*/spec.md`，这些材料只出现在子目录时，记为阻塞并在分配编号前返回，不建立 Feature。
+- 复验：同一探针中，`openspec/changes/group/add-login/` 含提案、任务和 ADDED 需求，`group/.openspec.yaml` 为 `schema: spec-driven`。`--all` 与 `--change group` 都是 `canApply: false`、动作为空，消息含「嵌套 change」，`mai-specs/` 为 ENOENT。CLI `--all --dry-run` 退出码 2，`submit` 为 null。再深一层的 `group/team/add-login/proposal.md` 同样阻塞。只有顶层 `specs/auth/spec.md`、没有子目录 change 的目录仍可创建，缺提案、设计和任务按原规则标明。
+- 测试 `a directory that only contains nested changes is blocked` 覆盖 `--all`、`--change group`，以及补上顶层提案后可以创建。该用例包含在上面的 44 项里。
+
+### 本轮没有新的阻断缺陷
+
+P2-5、P2-6 仍在，描述见上一节，不阻断。用法说明第 148 行已改为：没有其他条目的 `--all` 报告无可迁移项；非 change 文件、软链接、特殊文件和嵌套 change 阻塞且不接管。
+
+本轮没有重跑 `npm run verify`、`npm run release:check` 和浏览器回归。实施记录里的 `npm run verify` 是修复当时的 367 项通过，不是本轮复评重新执行的。Codex 宿主续接仍未执行。本轮不改 Phase 与 ROADMAP。
+
+下一步：当前工作区可以进入提交。Feature 984 在 Codex 宿主续接完成前不视为验收通过。
+
+## 缺口复查（2026-12-18）
+
+本轮在已关闭项的同一工作区上复查需求缺口、失败路径和技术债。已关闭的修复仍在，没有发现这些修复被回退。
+
+| 文件 | git hash-object |
+|---|---|
+| `src/feature-migration.mjs` | `98b742f3868acedec04c8286412aa6ca26238493` |
+| `src/feature-transaction.mjs` | `eb7c402d882e33e4ef51ebb5c2c5ce5eb1d4e08b` |
+| `src/migrations/openspec-scan.mjs` | `25a950415c3ff0acb953e744875f77b662b74bef` |
+| `src/openspec-align.mjs` | 与 HEAD 相同，`ac68c76234b2e4a196faf3c0a3226f981dc7b8ea` |
+| `src/spec-delta.mjs` | 与 HEAD 相同，`8b5cb8b0420b80096b602bd86e51783fad66144c` |
+| `test/feature-migration.test.mjs` | `02ebd255238d7e4f22e4c686d58afbe80bd9bcb3` |
+| `docs/usage.md` | `aaadbbba5ef6f2448264d62b6e85c32feaf24387` |
+
+### 总体结论
+
+修改后重新审查。标准夹具上的单导入、批量和整仓主路径仍有测试；本轮没有重跑 `npm test`。新的阻断点是：`changes/` 里只要有一个非目录成员，空的 `--all` 仍会写入 MAI 接管状态；只有嵌套材料的目录会被当成一个可提交 change，提案、任务和差量要求留在 `context/`，PRD 中没有这些需求。
+
+### AC 对照
+
+| AC | 对应实现 | 对应测试或证据 | 结论 |
+|---|---|---|---|
+| AC-01 | `planMigration` 对空的 `--active` / `--all` 返回无可迁移项 | `cutover with no active or archived change reports nothing to migrate and does not write` 覆盖真正的空目录 | 空目录满足。仅有 `.DS_Store`、`README.md` 或 fifo 时不满足，见 P1-7 |
+| AC-02、AC-04、AC-09、AC-10 | 单导入、复用、批量与回滚 | 既有 `test/feature-migration.test.mjs` | 本轮未重跑。静态阅读未发现这些路径的新缺口 |
+| AC-03、AC-05、AC-06 | 整仓对齐、BRIEF 当前任务、差量进入 PRD | 既有整仓与任务用例；本轮嵌套探针 | 扁平 change 的既有用例仍指向满足。嵌套 change 不满足，见 P1-8 |
+| AC-07 | 无法识别的差量标题写入 PRD 待确认 | 本轮探针：`## CHANGED Requirements` 仍 `canApply: true`，PRD 含该标题和「待确认」 | 满足。`blocking` 标志不参与能否提交 |
+| AC-08 | revision 含现行规格；软链接在扫描时拒绝 | P1-5 的代码仍在；`stale revision and symlink input do not write` | 本轮未重跑该用例。顶层 fifo 没有被拒绝，并入 P1-7 |
+
+### 关键发现
+
+| 优先级 | 位置 | 问题与触发条件 | 影响 | 归因 | 证据状态 | 是否阻断 | 最小修复与复验 | 需谁决定 |
+|---|---|---|---|---|---|---|---|---|
+| P1-7 | `src/feature-migration.mjs:86-88`、`100-104`、`138-141`；`src/migrations/openspec-scan.mjs:42-46` | `changes/` 没有活动 change、也没有归档 change，但有非目录成员时，`--all` 跳过「无可迁移项」。后续只阻断软链接。普通文件和 fifo 会走到接管分支 | 预览 `canApply: true`、新增 0 个 Feature，并给出提交命令。提交后 `authority.owner` 为 `mai`。之后新增的活动 change 不能再增量导入 | 新增。P1-6 的空目录修复没有覆盖它故意留到后面的非目录成员 | 已执行 | 是 | 没有可迁移 change 时不得写入接管状态。软链接、特殊文件和非 change 文件记为阻塞并列出路径。复验：只有 `.DS_Store`、只有 `README.md`、只有 fifo、空 `archive/` 加 `.DS_Store`，四种 `--all` 都不得创建 `state.json` | 实现按此修复即可 |
+| P1-8 | `src/feature-migration.mjs` 的 `planChange`；`src/openspec-align.mjs:50-63` | 活动目录本身没有 `proposal.md`、`design.md`、`tasks.md` 或 `specs/*/spec.md`，材料在子目录中，且带有 `schema: spec-driven` | `--all` 新增 1 个 Feature 并接管。探针中的提案、任务和 ADDED 需求都落在 `context/add-login/`，PRD 无 FR，当前任务为「缺少任务清单」 | 新增。代码设计写明仅有嵌套变更、没有可识别顶层产物时报告不支持 | 已执行 | 是 | 这种目录记为阻塞，不建立 Feature，不接管。复验：`changes/group/add-login/` 含提案、任务和差量，`group/.openspec.yaml` 为 spec-driven，`--all` 与 `--change group` 均为 `canApply: false`，且不出现 `mai-specs/` | 实现按代码设计修复即可 |
+| P2-5 | `src/feature-migration.mjs:54-57`、`90` | 任何未以「重新预览」结尾的 hint 都会被接上「后重新预览」 | 接管之后再执行 `--change`，文案变成「请后续变更直接在 MAI 工作区维护后重新预览」。再次预览仍会阻塞 | 新增 | 已执行 | 否 | 永久性说明不要追加「后重新预览」 | 实现 |
+| P2-6 | `src/feature-migration.mjs:15`、`34`、`140`；`src/spec-delta.mjs:73`；`src/openspec-align.mjs:305` | `archives` 必须存在但从未写入；`cutover.planRevision` 固定为 `null`。差量发现一律 `blocking: true`，对齐时只把 message 放进 PRD 待确认 | 下一次若用 `planRevision` 判断是否同一计划，或用 `archives` 做历史定位，读到的是空值。下一次若让 `blocking` 决定整批停止，现有差量发现不会接到 `canApply` | 新增 | 静态阅读；差量仍可提交已由 AC-07 探针执行 | 否 | 先不扩状态模型。要么写入真实 revision，要么去掉未使用字段；`blocking` 只保留给真正要停止提交的发现 | 实现时顺手，不单独立项 |
+
+P1-7 探针（仓库根目录，隔离临时目录，退出码 0）：
+
+- 只有 `openspec/changes/.DS_Store` 和一份现行规格：`--all` 的 `canApply` 为 true，`created` 为 0，`authority` 为 `mai`。提交后状态为 `{ owner: 'mai', sourceId: 'openspec' }`。再放入 `openspec/changes/later/`，`--change later` 的 `canApply` 为 false，消息含「MAI 已接管现行规格」。
+- 只有 `openspec/changes/README.md`：同样 `canApply: true`、`created: 0`、`authority: mai`。
+- 空的 `openspec/changes/archive/` 再加 `.DS_Store`：同样可提交。
+- `mkfifo openspec/changes/pipe`：`canApply: true`，findings 为空。扫描没有拒绝该特殊文件。
+
+P1-8 探针：`openspec/changes/group/add-login/` 含提案、任务和 `specs/auth/spec.md` 的 ADDED 需求，`group/.openspec.yaml` 为 `schema: spec-driven`。`--all` 的 `canApply` 为 true，Feature 为 `mai-specs/999-group`，findings 为空。提交后的文件是 `context/add-login/proposal.md`、`context/add-login/tasks.md`、`context/add-login/specs/auth/spec.md`。PRD 不含 `FR-01` 和 `Login`。
+
+`test/feature-migration.test.mjs` 的空目录用例在删除整个 `changes` 后再建空目录，没有非目录成员，所以覆盖不到 P1-7。
+
+### 待验证事项
+
+- 修复 P1-7、P1-8 后，至少重跑 `node --test test/feature-migration.test.mjs test/openspec-scan.test.mjs`，并加上上表的复验。
+- 本轮没有重跑 `npm test`、`npm run validate`、`npm run release:check`。
+- Codex 宿主接续仍未在本轮执行。BRIEF 仍记为待验证。这不代替上面两个代码缺陷。
+
+### 其他建议
+
+- 合入前把已复评的工作区修复和本次缺陷修复放进同一提交。只合并 HEAD `4b2fb0e` 时，P1-5 与 P1-6 会回到已提交代码里。
+- 维护权冲突、编号占用和源目标冲突以外的终态说明，不要再统一承诺「重新预览」。
+
+### 下一步
+
+先修复 P1-7 和 P1-8，再对 Feature 984 复评。可直接发送的请求：请修复 `mai-specs/984-openspec-migration` 的 P1-7 与 P1-8：没有可迁移 change 时，`changes/` 下的 `.DS_Store`、README 和特殊文件不得让 `--all` 接管；没有顶层提案、设计、任务或差量、只有子目录材料的 change 应阻塞并说明不支持。修完后重跑迁移测试并更新 `review/code_review.md`。
+
+## 修复后复评（2026-12-17）
+
+比较基线仍是 merge-base `d05f718a43253bb0e2c63871131775176a7fb590`，HEAD `4b2fb0e61fc01b84e75aa87c4c40e1dc5ba4d605`。P1-5 与 P1-6 的修复在该提交之上，尚未提交。本轮 `memory recall --scene code-review` 仍是 `bound: false`、条目为空，未写入新记忆。
+
+| 文件 | git hash-object |
+|---|---|
+| `src/feature-migration.mjs` | `5e6aafd85c993faaf18d1780643e871f40f428fe` |
+| `src/migrations/openspec-scan.mjs` | `25a950415c3ff0acb953e744875f77b662b74bef` |
+| `test/feature-migration.test.mjs` | `cfbcf50cad6d93bcc991ffac816c24a99b4270be` |
+| `test/openspec-scan.test.mjs` | `94d5ffa8bdbbd49a6575b98cf8c04b37935e9379` |
+
+### P1-5 已关闭
+
+- 修复：`scanOpenSpec` 对每种选择都读取 `openspec/specs/`，结果放在 `scan.specs`，不并入单变更的 `files`。`--all` 仍把同一批规格文件并入 `files`，整仓摘要保持原样。`specsDigest`（437–438 行）按路径与 SHA-256 排序后哈希；规格目录不存在时输入为空。`finish` 的 `revisionOf` 载荷包含 `specs`（453 行）。三处 `finish` 调用都传入该摘要（83、91、144 行）。读取规格不把 `authority` 改成 `mai`。
+- 复验：仓库根目录执行 `node --test test/feature-migration.test.mjs test/openspec-scan.test.mjs`，40 项通过，退出码 0。用例 `single import and cutover revisions reject a current spec edit without writing` 对 `--change add-login` 和 `--all` 各做一次：只改 `openspec/specs/auth/spec.md` 后，旧 revision 提交退出 2，stderr 含「已变化」，规格保持 `changed spec\n`，`mai-specs/` 为 ENOENT。随后删除规格目录，单导入 `canApply: true`，`authority` 为 `openspec`。
+- `--active` 与 `--changes` 使用同一 `revisionOf` 载荷，本轮没有再单独跑 CLI。未选中 change 的修改仍不进入 revision，沿用下一节的判断，不算 AC-08 缺陷。
+- 规格树中的软链接现在会在单导入扫描时被拒绝，与既有扫描规则一致。
+
+### P1-6 已关闭
+
+- 修复：`planMigration` 82–83 行。状态可读、维护权还不是 MAI、没有选中的活动 change 时，`--active`，或 `--all` 且没有归档 change、顶层也没有非目录成员，返回「无可迁移项」，`authority` 保持 `openspec`，没有写入动作。顶层软链接不走这条返回，仍由后面的整仓软链接检查阻断。已有归档 change 时继续导入，无阻塞时接管。
+- 复验：同一命令中的 `cutover with no active or archived change reports nothing to migrate and does not write`。清空活动 change 并保留现行规格后，`--all --dry-run` 退出 0，`canApply: false`，`submit` 为 null，输出含「无可迁移项」，`mai-specs/` 为 ENOENT。写入 `openspec/changes/archive/2026-01-01-old/` 后提交成功，对应 Feature 的 BRIEF 为 `| Phase | done |`。
+- 空的 `archive/` 目录没有匹配 `openspec/changes/archive/[^/]+` 的归档 change，同样返回无可迁移项，不写状态。
+
+### 本轮检查
+
+- 仓库根目录 `npm test` 退出 0，362 项通过。未重跑 `npm run validate`、`npm run release:check` 和浏览器回归。本次没有改文档链接、Web 或打包入口。
+- Codex 宿主续接仍未执行。2026-11-12 的验收条件继续有效。
+
+### P2 已关闭（2026-12-18）
+
+修复仍在 HEAD `4b2fb0e` 之上，尚未提交。
+
+| 文件 | git hash-object |
+|---|---|
+| `src/feature-migration.mjs` | `98b742f3868acedec04c8286412aa6ca26238493` |
+| `src/feature-transaction.mjs` | `eb7c402d882e33e4ef51ebb5c2c5ce5eb1d4e08b` |
+| `test/feature-migration.test.mjs` | `02ebd255238d7e4f22e4c686d58afbe80bd9bcb3` |
+| `docs/usage.md` | `aaadbbba5ef6f2448264d62b6e85c32feaf24387` |
+
+- 重复的「重新预览」：`blockMessage`（54–57 行）在 hint 已经以「重新预览」结尾时不再追加。`a removed imported change still blocks cutover` 的阻塞文案里「重新预览」只出现一次。
+- 使用说明：`docs/usage.md` 第 148 行改为没有活动 change 的 `--active`、以及没有活动 change 和归档 change 的 `--all` 才报告无可迁移项并退出 0。`--changes` 必须带 ID，缺少取值时退出 1。`whitelists apply per migration subcommand` 覆盖了缺少取值的 `--changes`，退出码 1，且不创建 `mai-specs/`。
+- 目录外链接：源有变化而决定不是 `keep-target` 时，`refreshExternalLinks`（261、458 行）重算链接说明，只替换 `context/_INDEX.md` 里的「相对引用」列表。`a later proposal edit refreshes external link notes and keeps other index text` 确认新链接写入、旧链接消失，手工批注保留；链接全部去掉后，这一节也删除。
+- 恢复互斥：`submitRecovery` 在改文件前用独占创建写入 `mai-specs/.feature-init.lock/recovery.json`（346 行调用 `claimRecovery`）。原进程或另一次恢复仍存活时，预览和提交都拒绝。身份无法核实的记录保持阻塞，不删除公共锁。已退出的恢复记录可以接手。本次恢复复查自己的记录时用 `resumeToken` 放行。`recovery records its owner before changing files and a second recovery waits` 中，第二次恢复在第一次持有记录期间被拒绝，Feature 文件保持不变；第一次完成后日志和锁目录都消失。
+
+仓库根目录 `npm test` 退出 0，364 项通过。`npm run validate` 通过。未重跑 `npm run release:check` 和浏览器回归。Codex 宿主续接仍未执行。本轮不改 Phase 与 ROADMAP。
+
+下一步：这四条 P2 的代码修改已经完成。Feature 984 在 Codex 宿主续接完成前不视为验收通过。
+
+## 复审（2026-12-17）
+
+本节记录修复前的发现。P1-5 与 P1-6 的关闭依据见上一节。
+
+比较范围是 `git diff d05f718 4b2fb0e` 中的迁移实现。当时 HEAD 工作区没有这些文件的未提交修改。本轮个人记忆召回仍为空。阶段契约读取的是仓库内 `assets/skills/my-create-feature/references/stage-contracts.md`。
+
+| 文件 | git hash-object |
+|---|---|
+| `src/feature-migration.mjs` | `3dbdb826b1ab54954392284d53f2e3f1f26cc004` |
+| `src/feature-transaction.mjs` | `16ed019c68508076fda6f94b313ecf82aa1236c1` |
+| `src/openspec-align.mjs` | `ac68c76234b2e4a196faf3c0a3226f981dc7b8ea` |
+| `src/spec-delta.mjs` | `8b5cb8b0420b80096b602bd86e51783fad66144c` |
+| `src/cli.mjs` | `8c2b79e7a34e242bb2a44f5cbfc47d20f8045246` |
+| `src/migrations/workspace.mjs` | `fc947f6b7a35422a4db17197a99d581693db2272` |
+| `test/feature-migration.test.mjs` | `5cd9d4ee0327e32f66bae66820da460a7d0de0ef` |
+
+维护者上一轮退回项在当前 HEAD 上有对应测试，本轮不重新打开：缺源生成物的手写保护（`source deltas protect generated artifacts`）、活动与归档同名（`cutover separates active and archived copies`）、源 `_INDEX.md`（`a source index remains an attachment`）、子命令白名单、Purpose / 围栏标题 / AND、父目录软链接。编号已按最新 main 落到 `984`，`986` 与 `985` 分别被 Antigravity 和 WorkBuddy 占用。
+
+### P1-5 · 单导入和批量导入的 revision 不含现行规格（已关闭）
+
+- 位置：`src/feature-migration.mjs` 的 `finish`（444–449 行）只哈希目录成员、选择、发现和动作摘要。`src/migrations/openspec-scan.mjs`（60–63 行）只在 `--all` 时收集 `openspec/specs/`。整仓的规格摘要写在 131 行的 `cutover.sourceDigest` 里，所以只有 `--all` 会把现行规格算进 revision。
+- 触发：`--change`、`--changes` 或 `--active` 预览之后，修改 `openspec/specs/` 下的文件，再用旧 revision 提交。
+- 机制：这些模式的动作和状态文件都不包含现行规格字节。规格变化不改变 revision，提交锁内重算仍与旧 revision 相同。
+- 影响：违反 AC-08，以及代码设计对 revision 输入的约定（`design/CODE_DESIGN.md` 第 83 行：输入含现行规格）。探针里规格已从 `v1` 改为 `v2`，旧 revision 仍然 `applied: true`，规格文件保持 `v2`。写入的 Feature 不复制该规格，所以这次没有盖错 Feature 正文；失效的是「预览所依据的现行规格」这一批准条件。`--all` 在同一探针里被拒绝，并留下「项目内容自预览后已变化」。
+- 归因：本次新增的 revision 组成。相对 AC-08 阻断合入。
+- 证据：仓库根目录隔离探针，HEAD `4b2fb0e`。单导入、`--active` 和 `--changes add-login,add-search` 在改规格后 `revisionChanged: false`，单导入与 `--active` 的旧 revision 提交成功。
+- 修复：非 `--all` 的预览也读取 `openspec/specs/` 的路径与 SHA-256，并把稳定摘要放进 `revisionOf` 的载荷。规格目录不存在时摘要为空，不因此写成整仓接管。
+- 复验：预览单导入后只改 `openspec/specs/auth/spec.md`，旧 revision 提交退出 2，规格字节不变，`mai-specs/` 不出现。`--all` 的现有拒绝行为保持。
+
+### P1-6 · 没有 change 的 `--all` 会接管维护权并挡住以后的导入（已关闭）
+
+- 位置：`planMigration`（78–80 行）只让空的 `--active` 返回「无可迁移项」。`--all` 没有对应分支，129–135 行仍把 `authority.owner` 写成 `mai` 并提交状态文件。
+- 触发：`openspec/changes/` 存在且没有活动 change、也没有归档目录时执行 `--all` 并提交。现行规格可以同时存在。
+- 机制：预览 `canApply: true`，动作为状态文件和 `.gitignore`，文案是「将新增 0 个 Feature」。提交后状态记录 MAI 接管。之后在 `openspec/changes/later/` 增加 change，再 `--change later`，被 81 行阻断。
+- 影响：违反 AC-01「空目录……明确原因且不写入」。用户没有得到任何 Feature，却不能再做单变更导入。探针提交后的消息是「MAI 已接管现行规格，不能再从 OpenSpec 增量导入」。
+- 归因：本次新增逻辑。阻断合入。设计只规定空的 `--active` 不写入，没有授权空的 `--all` 接管。
+- 证据：隔离目录实跑。预览 `canApply: true`、`created: 0`；提交 `applied: true`；随后的 `--change` 为 `canApply: false`。
+- 修复：`--all` 在活动 change 与归档目录都为空时，与 `--active` 一样返回「无可迁移项」、`canApply: false`、不写状态。已有归档、没有活动 change 时仍按现有规则导入归档并接管。
+- 复验：空 `openspec/changes/` 加一份现行规格时，`--all` 退出 0 且不创建 `mai-specs/`。放入 `openspec/changes/archive/2026-01-01-old/` 后，`--all` 仍能建立 done Feature。
+
+## 待验证事项
+
+- P1-5 与 P1-6 已修复并复评，依据见「修复后复评」。
+- 合入提交前，同一源码树上的 `npm test` 为 360 项通过，`npm run validate` 通过。本轮评审没有重跑全量，也没有重跑 `npm run release:check` 和浏览器回归。
+- Codex 宿主接续仍未在本轮执行。这不重新打开已关闭的实现缺陷。
+- 未选中的活动 change 被修改时，单导入的旧 revision 也会提交。代码设计写的是「已选源文件」，本轮不把未选中 change 算作 AC-08 缺陷。
+
+## 其他建议
+
+以下四条已于 2026-12-18 关闭，依据见文首「P2 已关闭」。这里保留发现时的描述。
+
+- P2：`finish`（460 行）在 hint 末尾再加「后重新预览」。74、180、437 行的 hint 已经含有「重新预览」，阻塞文案会连写两次。
+- P2：`docs/usage.md` 第 148 行写空的 `--changes` 报告无可迁移项并退出 0。当前 CLI 对缺少取值的 `--changes` 抛出 `Missing value for --changes`。
+- P2：树外相对链接只在 `planChange` 首次创建时扫描。再次导入更新了提案或设计后，`context/_INDEX.md` 里的链接说明不重算。
+- P2：`submitRecovery` 在确认原进程退出后直接回滚，没有先写下自己的恢复拥有者。两个恢复进程仍可能同时穿过存活检查。
+
+## 下一步
+
+本节提出的修复已经完成，关闭依据见「修复后复评」。维护者上一轮的行为退回项保持关闭。
 
 ## 复审（2026-11-12）
 

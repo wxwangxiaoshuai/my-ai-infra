@@ -44,12 +44,36 @@ export async function loadMigrationState(root) {
   return { state, bytes: current.bytes, mode: current.mode };
 }
 
+function recognizedChangeMaterial(relative) {
+  return relative === 'proposal.md' || relative === 'design.md' || relative === 'tasks.md' || /^specs\/.+\/spec\.md$/.test(relative);
+}
+function containsChangeMaterial(relative) {
+  if (recognizedChangeMaterial(relative)) return true;
+  const slash = relative.indexOf('/');
+  return slash > 0 && containsChangeMaterial(relative.slice(slash + 1));
+}
+function nestedChangeOnly(sourceFiles, sourcePath) {
+  const relatives = sourceFiles.map(file => file.path.slice(sourcePath.length + 1));
+  if (relatives.some(recognizedChangeMaterial)) return false;
+  return relatives.some(containsChangeMaterial);
+}
+function strayBlock(entry) {
+  const file = `openspec/changes/${entry.name}`;
+  if (entry.kind === 'symlink') return { severity: 'block', path: file, message: '整仓迁移无法读取软链接 change', hint: '核对该目录的来源后换成普通目录' };
+  if (entry.kind === 'file') return { severity: 'block', path: file, message: '该条目不是 change 目录', hint: '将该条目移出 changes 目录' };
+  return { severity: 'block', path: file, message: '不支持的文件类型', hint: '将该条目移出 changes 目录' };
+}
 function slugFor(id) {
   const slug = id.normalize('NFC').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 64);
   return /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(slug) ? slug : null;
 }
 function modeName(mode) {
   return mode === 'all' ? '整仓切换' : mode === 'change' ? '单变更导入' : '批量变更导入';
+}
+function blockMessage(item) {
+  const hint = item.hint || '处理阻塞项';
+  const advice = /重新预览\s*$/.test(hint) ? hint : `${hint}后重新预览`;
+  return `无法继续迁移：${item.path || item.id || '项目'}（${item.message}）。请${advice}。`;
 }
 function commandFor(options, revision) {
   const select = options.change ? `--change ${quoteArgument(options.change)}` : options.changes ? `--changes ${quoteArgument(options.changes)}` : options.active ? '--active' : '--all';
@@ -75,8 +99,14 @@ export async function planMigration(project, options) {
   const state = loaded.state;
   const mode = scan.selection.mode;
   const active = scan.members.filter(entry => entry.kind === 'directory' && entry.name !== 'archive').map(entry => entry.name);
-  if (!loaded.error && mode === 'active' && !scan.selection.ids.length && state.authority.owner !== 'mai') {
-    return finish(root, options, { operation: 'batch', mode, selection: [], created: 0, reused: 0, authority: 'openspec', members: scan.members, items: [], actions: [], findings: [{ severity: 'info', message: '无可迁移项' }] });
+  const specs = specsDigest(scan);
+  const noActiveChange = !scan.selection.ids.length;
+  const noArchiveChange = !archiveEntries(scan).length;
+  const strayMembers = scan.members.filter(member => member.name !== 'archive' && member.kind !== 'directory');
+  if (!loaded.error && state.authority.owner !== 'mai' && noActiveChange && (mode === 'active' || (mode === 'all' && noArchiveChange))) {
+    const emptyFindings = mode === 'all' ? strayMembers.map(strayBlock) : [];
+    if (!emptyFindings.length) emptyFindings.push({ severity: 'info', message: '无可迁移项' });
+    return finish(root, options, { operation: mode === 'all' ? 'cutover' : 'batch', mode, selection: [], created: 0, reused: 0, authority: 'openspec', members: scan.members, items: [], actions: [], findings: emptyFindings, specs });
   }
   if (state.authority.owner === 'mai' && mode !== 'all') findings.push({ severity: 'block', path: statePath, message: 'MAI 已接管现行规格，不能再从 OpenSpec 增量导入', hint: '后续变更直接在 MAI 工作区维护' });
   if (mode === 'all' && state.authority.owner === 'mai' && state.authority.sourceId === SOURCE_ID) {
@@ -84,14 +114,12 @@ export async function planMigration(project, options) {
     const drift = state.cutover?.sourceDigest !== digestNow;
     return finish(root, options, {
       operation: 'cutover', mode, selection: scan.selection.ids, created: 0, reused: new Set(Object.values(state.imports[SOURCE_ID] || {}).map(entry => entry.featurePath)).size, authority: 'mai', members: scan.members, items: [], actions: [],
-      findings: drift ? [{ severity: 'warning', message: 'OpenSpec 源快照已漂移，本次不改写已迁入的 Feature' }] : [],
+      findings: drift ? [{ severity: 'warning', message: 'OpenSpec 源快照已漂移，本次不改写已迁入的 Feature' }] : [], specs,
     });
   }
   if (state.authority.sourceId && state.authority.sourceId !== SOURCE_ID) findings.push({ severity: 'block', path: statePath, message: `现行规格维护权属于 ${state.authority.sourceId}`, hint: '先解决维护权冲突' });
   if (mode === 'all') {
-    for (const entry of scan.members.filter(member => member.kind === 'symlink')) {
-      findings.push({ severity: 'block', path: `openspec/changes/${entry.name}`, message: '整仓迁移无法读取软链接 change', hint: '核对该目录的来源后换成普通目录' });
-    }
+    for (const entry of scan.members.filter(member => member.kind === 'symlink' || member.kind === 'other')) findings.push(strayBlock(entry));
   }
   for (const id of scan.selection.ids) noteMetadata(scan, id, mode, findings);
   const names = workspace.names.filter(name => !name.startsWith('.'));
@@ -137,7 +165,7 @@ export async function planMigration(project, options) {
   }
   const created = items.filter(item => item.decision === 'create').length;
   const reused = items.filter(item => ['keep-target', 'update', 'adopt-equal'].includes(item.decision)).length;
-  return finish(root, options, { operation: mode === 'all' ? 'cutover' : mode === 'change' ? 'import' : 'batch', mode, selection: scan.selection.ids, created, reused, authority: mode === 'all' && !hasBlock ? 'mai' : state.authority.owner === 'mai' ? 'mai' : 'openspec', members: scan.members, items, actions, findings });
+  return finish(root, options, { operation: mode === 'all' ? 'cutover' : mode === 'change' ? 'import' : 'batch', mode, selection: scan.selection.ids, created, reused, authority: mode === 'all' && !hasBlock ? 'mai' : state.authority.owner === 'mai' ? 'mai' : 'openspec', members: scan.members, items, actions, findings, specs });
 }
 
 function noteMetadata(scan, id, mode, findings, metadata = scan.metadata[id], fromArchive = false, base = `openspec/changes/${id}`) {
@@ -162,6 +190,10 @@ async function planChange({ root, workspace, imports, snapshot, scan, id, findin
   const previous = group[sourcePath] || (formerPath && group[formerPath]);
   const sourceFiles = scan.files.filter(file => file.path.startsWith(`${sourcePath}/`));
   const item = { id, sourcePath, decision: 'conflict', feature: previous?.featurePath || null, missing: [], nextTask: '沿用已导入任务，继续前核对当前代码。' };
+  if (nestedChangeOnly(sourceFiles, sourcePath)) {
+    findings.push({ severity: 'block', id, path: sourcePath, message: '该目录没有顶层提案、设计、任务或差量，只包含嵌套 change', hint: '把每个 change 放到 openspec/changes 的直接子目录' });
+    return item;
+  }
   const slug = slugFor(slugId);
   if (!slug) {
     findings.push({ severity: 'block', id, path: sourcePath, message: 'change ID 不能转换成 Feature slug', hint: '使用只含小写字母、数字和连字符的目录名' });
@@ -191,11 +223,8 @@ async function planChange({ root, workspace, imports, snapshot, scan, id, findin
     return item;
   }
   item.decision = 'create';
-  const linkNotes = [];
-  for (const file of inputs) {
-    if (file.relative.endsWith('.md') && !file.bytes.includes(0)) linkNotes.push(...await inspectLinks(root, `${sourcePath}/${file.relative}`, file.bytes.toString('utf8'), sourcePath));
-  }
-  for (const note of linkNotes) findings.push({ severity: 'warning', code: 'link', id, path: `${sourcePath}/${note.from}`, message: `${note.from} 的相对引用 \`${note.href}\`：${note.hint}`, snippet: note.snippet });
+  const linkNotes = await externalLinks(root, inputs, sourcePath);
+  recordLinkFindings(findings, id, sourcePath, linkNotes);
   for (const output of aligned.outputs) actions.push(fileAction(`${item.feature}/${output.targetRel}`, 'content', null, output.bytes));
   item.missing = aligned.missing;
   item.nextTask = aligned.nextTask;
@@ -250,7 +279,10 @@ async function reuseChange({ root, workspace, previous, sourceFiles, sourcePath,
       if (refreshed !== brief.bytes.toString('utf8')) actions.push(fileAction(briefPath, 'index', brief, Buffer.from(refreshed), brief.mode));
     }
   }
-  if (decision !== 'keep-target') await indexNewMaterials(root, previous, aligned, sourcePath, actions);
+  if (decision !== 'keep-target') {
+    await indexNewMaterials(root, previous, aligned, sourcePath, actions);
+    await refreshExternalLinks(root, previous, inputs, sourcePath, actions, findings, item.id);
+  }
   imports[SOURCE_ID][sourcePath] = decision === 'keep-target' ? previous : mappedFrom(item.feature, inputs, aligned);
   return item;
 }
@@ -406,7 +438,57 @@ async function inspectLinks(root, filePath, text, sourcePath) {
 }
 function linkSection(notes) {
   if (!notes.length) return '';
-  return `\n## 相对引用\n\n${notes.map(note => `- \`${note.from}\` 中的 \`${note.href}\`：${note.hint}`).join('\n')}\n`;
+  return `\n## 相对引用\n\n${notes.map(linkLine).join('\n')}\n`;
+}
+function linkLine(note) {
+  return `- \`${note.from}\` 中的 \`${note.href}\`：${note.hint}`;
+}
+async function externalLinks(root, inputs, sourcePath) {
+  const notes = [];
+  for (const file of inputs) {
+    if (!file.relative.endsWith('.md') || file.bytes.includes(0)) continue;
+    notes.push(...await inspectLinks(root, `${sourcePath}/${file.relative}`, file.bytes.toString('utf8'), sourcePath));
+  }
+  return notes;
+}
+function recordLinkFindings(findings, id, sourcePath, notes) {
+  for (const note of notes) findings.push({ severity: 'warning', code: 'link', id, path: `${sourcePath}/${note.from}`, message: `${note.from} 的相对引用 \`${note.href}\`：${note.hint}`, snippet: note.snippet });
+}
+function withLinkSection(source, notes) {
+  const newline = source.includes('\r\n') ? '\r\n' : '\n';
+  const lines = source.split('\n');
+  const heading = lines.findIndex(line => line.replace(/\r$/, '') === '## 相对引用');
+  const cr = newline === '\r\n' ? '\r' : '';
+  const rendered = notes.map(note => linkLine(note) + cr);
+  if (heading < 0) {
+    if (!rendered.length) return source;
+    const base = source.replace(/(?:\r?\n)*$/, '');
+    return `${base}${newline}${newline}## 相对引用${newline}${newline}${notes.map(linkLine).join(newline)}${newline}`;
+  }
+  let end = heading + 1;
+  if ((lines[end] || '').replace(/\r$/, '') === '') end += 1;
+  while (end < lines.length && (lines[end] || '').replace(/\r$/, '').startsWith('- ')) end += 1;
+  const prefix = lines.slice(0, heading);
+  const suffix = lines.slice(end);
+  if (!rendered.length) {
+    while (prefix.length && prefix.at(-1).replace(/\r$/, '') === '') prefix.pop();
+    const next = [...prefix, ...suffix].join('\n');
+    return source.endsWith('\n') && !next.endsWith('\n') ? `${next}\n` : next;
+  }
+  const next = [...prefix, `## 相对引用${cr}`, cr, ...rendered, ...suffix].join('\n');
+  return source.endsWith('\n') && !next.endsWith('\n') ? `${next}\n` : next;
+}
+async function refreshExternalLinks(root, previous, inputs, sourcePath, actions, findings, id) {
+  const notes = await externalLinks(root, inputs, sourcePath);
+  recordLinkFindings(findings, id, sourcePath, notes);
+  const indexPath = `${previous.featurePath}/context/_INDEX.md`;
+  const pending = actions.find(action => action.path === indexPath);
+  const before = pending?.beforeBytes ? { bytes: pending.beforeBytes, mode: pending.mode } : await maybeBytes(root, indexPath);
+  const current = pending ? pending.after.toString('utf8') : before?.bytes.toString('utf8') || '';
+  const next = withLinkSection(current, notes);
+  if (next === current) return;
+  if (pending) pending.after = Buffer.from(next);
+  else if (before || notes.length) addText(actions, indexPath, before, next, 'index');
 }
 async function decideImport(root, previous, sourceFiles, sourcePath, aligned) {
   const bySource = new Map(sourceFiles.map(file => [file.path.slice(sourcePath.length + 1), file]));
@@ -430,6 +512,9 @@ async function decideImport(root, previous, sourceFiles, sourcePath, aligned) {
   return { decision: writes.length ? 'update' : 'adopt-equal', writes };
 }
 
+function specsDigest(scan) {
+  return digest(Buffer.from((scan.specs || []).map(file => `${file.path}:${file.sha256}`).sort().join('\n')));
+}
 function planCutover({ scan, findings, imports }) {
   const directories = new Set(scan.directories);
   for (const sourcePath of Object.keys(imports[SOURCE_ID] || {})) {
@@ -443,7 +528,7 @@ function finish(root, options, plan) {
   const canApply = !blocking.length && !empty;
   const revision = revisionOf({
     root: path.resolve(root), members: plan.members || [],
-    source: SOURCE_ID, sourceVersion: SOURCE_VERSION, operation: plan.operation, selection: plan.selection, authority: plan.authority,
+    source: SOURCE_ID, sourceVersion: SOURCE_VERSION, operation: plan.operation, selection: plan.selection, authority: plan.authority, specs: plan.specs,
     findings: plan.findings.map(item => `${item.severity}:${item.message}`),
     actions: plan.actions.map(item => ({ path: item.path, role: item.role, before: item.before?.sha256 || null, after: item.after ? digest(item.after) : null })),
   });
@@ -457,7 +542,7 @@ function finish(root, options, plan) {
     const links = plan.findings.filter(item => item.code === 'link');
     if (links.length) messages.push(`有 ${links.length} 条指向变更目录之外的相对引用，已写入预览 findings 和 Feature 索引。`);
     if (plan.mode !== 'change') messages.push('请人工核对所选变更与其他 change 之间的依赖关系及开发顺序。');
-  } else messages.push(...blocking.map(item => `无法继续迁移：${item.path || item.id || '项目'}（${item.message}）。请${item.hint || '处理阻塞项'}后重新预览。`));
+  } else messages.push(...blocking.map(blockMessage));
   const submit = canApply && plan.actions.length ? commandFor(options, revision) : null;
   if (submit) messages.push(submit);
   return {

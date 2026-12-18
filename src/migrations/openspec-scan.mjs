@@ -43,7 +43,7 @@ export async function scanOpenSpec(project, options) {
     .sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
   const activeIds = members.filter(entry => entry.kind === 'directory' && entry.name !== 'archive').map(entry => entry.name);
   const selection = selectChanges(options, activeIds);
-  const result = { source: 'openspec', selection, members, directories: [], files: [], metadata: {} };
+  const result = { source: 'openspec', selection, members, directories: [], files: [], specs: [], metadata: {} };
   for (const id of selection.ids) {
     const base = `openspec/changes/${id}`;
     await collect(root, base, result);
@@ -57,8 +57,12 @@ export async function scanOpenSpec(project, options) {
     if (digest(bytes) !== metadataFile.sha256) throw conflict(`元数据在扫描时发生变化：${metadataPath}`);
     result.metadata[id] = inspectMetadata(bytes);
   }
+  const specs = { directories: [], files: [] };
+  await collect(root, 'openspec/specs', specs);
+  result.specs = specs.files;
   if (selection.mode === 'all') {
-    await collect(root, 'openspec/specs', result);
+    result.directories.push(...specs.directories);
+    result.files.push(...specs.files);
     await collect(root, 'openspec/changes/archive', result);
   }
   return result;
