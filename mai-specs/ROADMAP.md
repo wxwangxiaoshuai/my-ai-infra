@@ -9,7 +9,7 @@
 
 | 需求 | 标题 | 优先级 | 说明 |
 |---|---|---|---|
-| 984 | [存量 OpenSpec 项目迁移](984-openspec-migration/BRIEF.md) | P1 | 规格：standard；review，评审整改及真实 OpenSpec 样本迁移通过，Codex 宿主接续待验。 |
+| 984 | [存量 OpenSpec 项目迁移](984-openspec-migration/BRIEF.md) | P1 | 规格：standard；review，维护者复审项、15 组端到端 CLI 与可运行项目接续验收通过。 |
 | 985 | [接入腾讯 WorkBuddy 工程规范](985-workbuddy-adapter/BRIEF.md) | P1 | 单一 `workbuddy` 工具同时装配 `.codebuddy` 与 `.workbuddy`（含全局），复用 `AGENTS.md`，接入目录软链 Skill、受管镜像角色与双 `settings.json` 自动格式化；309 项测试、9 组浏览器与 17 组安装包检查（含 Codex/Claude 发现）通过；dev，WorkBuddy 真机宿主发现与独立代码评审待办。 |
 | 986 | [接入 Google Antigravity 工程规范](986-antigravity-adapter/BRIEF.md) | P1 | 按最小扩展原则复用 .agents/ 规则、Skill 与项目角色，接入 .agents/hooks.json 自动格式化及 Stop 负载守卫；304 项测试、9 组浏览器与 17 组安装包检查（含 Codex/Claude 发现）通过；dev，Antigravity 真实 Stop Hook 事件触发与独立代码评审待办。 |
 | 987 | [Windows 链接与共享规则兼容](987-windows-link-compat/BRIEF.md) | P1 | 规格：simple；Windows 上 init/doctor 正确识别 mai 自建链接与已有 CLAUDE.md→AGENTS.md 共享关系；review，Windows 11 与 macOS 全量 `npm run verify` 及安装包验收通过。 |

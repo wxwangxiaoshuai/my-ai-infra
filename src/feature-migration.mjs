@@ -15,7 +15,16 @@ const doneTask = '该 change 在 OpenSpec 已归档。BRIEF Phase 记为 done，
 const emptyState = () => ({ version: 1, authority: { owner: 'external', sourceId: null }, cutover: null, imports: {}, archives: {} });
 
 async function readBytes(root, relative) {
-  const file = await safe(root, relative);
+  let file;
+  try { file = await safe(root, relative); }
+  catch (error) {
+    if (/^Symlink (?:path|root):/.test(error.message)) {
+      const target = error.message.replace(/^Symlink (?:path|root):\s*/, '');
+      const rel = path.relative(path.resolve(root), target).split(path.sep).join('/') || relative;
+      throw blocked(`不支持软链接路径：${rel}（${error.message}）。请将该路径换成项目内普通目录或文件后重新预览。`);
+    }
+    throw error;
+  }
   const info = await fs.lstat(file);
   if (!info.isFile() || info.isSymbolicLink()) throw blocked(`不是普通文件：${relative}`);
   return { bytes: await fs.readFile(file), mode: info.mode & 0o777 };
@@ -64,7 +73,7 @@ function strayBlock(entry) {
   return { severity: 'block', path: file, message: '不支持的文件类型', hint: '将该条目移出 changes 目录' };
 }
 function slugFor(id) {
-  const slug = id.normalize('NFC').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 64);
+  const slug = id.normalize('NFC').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 64).replace(/-+$/, '');
   return /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(slug) ? slug : null;
 }
 function modeName(mode) {
@@ -72,7 +81,7 @@ function modeName(mode) {
 }
 function blockMessage(item) {
   const hint = item.hint || '处理阻塞项';
-  const advice = /重新预览\s*$/.test(hint) ? hint : `${hint}后重新预览`;
+  const advice = item.permanent || /重新预览\s*$/.test(hint) ? hint : `${hint}后重新预览`;
   return `无法继续迁移：${item.path || item.id || '项目'}（${item.message}）。请${advice}。`;
 }
 function commandFor(options, revision) {
@@ -103,12 +112,13 @@ export async function planMigration(project, options) {
   const noActiveChange = !scan.selection.ids.length;
   const noArchiveChange = !archiveEntries(scan).length;
   const strayMembers = scan.members.filter(member => member.name !== 'archive' && member.kind !== 'directory');
-  if (!loaded.error && state.authority.owner !== 'mai' && noActiveChange && (mode === 'active' || (mode === 'all' && noArchiveChange))) {
+  const hasImported = Object.keys(state.imports[SOURCE_ID] || {}).length > 0;
+  if (!loaded.error && state.authority.owner !== 'mai' && noActiveChange && (mode === 'active' || (mode === 'all' && noArchiveChange && !hasImported))) {
     const emptyFindings = mode === 'all' ? strayMembers.map(strayBlock) : [];
     if (!emptyFindings.length) emptyFindings.push({ severity: 'info', message: '无可迁移项' });
     return finish(root, options, { operation: mode === 'all' ? 'cutover' : 'batch', mode, selection: [], created: 0, reused: 0, authority: 'openspec', members: scan.members, items: [], actions: [], findings: emptyFindings, specs });
   }
-  if (state.authority.owner === 'mai' && mode !== 'all') findings.push({ severity: 'block', path: statePath, message: 'MAI 已接管现行规格，不能再从 OpenSpec 增量导入', hint: '后续变更直接在 MAI 工作区维护' });
+  if (state.authority.owner === 'mai' && mode !== 'all') findings.push({ severity: 'block', path: statePath, message: 'MAI 已接管现行规格，不能再从 OpenSpec 增量导入', hint: '后续变更直接在 MAI 工作区维护', permanent: true });
   if (mode === 'all' && state.authority.owner === 'mai' && state.authority.sourceId === SOURCE_ID) {
     const digestNow = digest(Buffer.from(scan.files.map(file => `${file.path}:${file.sha256}`).sort().join('\n')));
     const drift = state.cutover?.sourceDigest !== digestNow;
@@ -131,6 +141,7 @@ export async function planMigration(project, options) {
   for (const id of scan.selection.ids) items.push(await planChange({ root, workspace, imports, snapshot, scan, id, findings, actions, names }));
   if (mode === 'all') {
     const seenArchive = new Set();
+    const matchedFormer = new Set();
     for (const archive of archiveEntries(scan)) {
       if (seenArchive.has(archive.id)) {
         findings.push({ severity: 'block', id: archive.id, path: archive.folder, message: '多个归档目录对应同一个 change ID', hint: '保留一个归档目录，或改成可区分的 ID' });
@@ -142,12 +153,12 @@ export async function planMigration(project, options) {
       const hasActive = active.includes(archive.id);
       items.push(await planChange({
         root, workspace, imports, snapshot, scan, id: archive.id, sourcePath: archive.folder, fromArchive: true,
-        formerPath: hasActive ? null : activePath,
+        formerPath: hasActive ? null : activePath, matchedFormer,
         slugId: hasActive ? `archive-${archive.folder.split('/').at(-1)}` : archive.id,
         findings, actions, names,
       }));
     }
-    planCutover({ scan, findings, imports });
+    planCutover({ scan, findings, imports, matchedFormer });
   }
   const hasBlock = findings.some(item => item.severity === 'block');
   if (hasBlock) actions.length = 0;
@@ -184,7 +195,7 @@ function noteMetadata(scan, id, mode, findings, metadata = scan.metadata[id], fr
   if (metadata.retireCapabilities) findings.push({ severity: 'warning', id, message: '迁移保留能力文件，不因 retire_capabilities 删除规格' });
 }
 
-async function planChange({ root, workspace, imports, snapshot, scan, id, findings, actions, names, sourcePath = `openspec/changes/${id}`, fromArchive = false, formerPath, slugId = id }) {
+async function planChange({ root, workspace, imports, snapshot, scan, id, findings, actions, names, sourcePath = `openspec/changes/${id}`, fromArchive = false, formerPath, matchedFormer, slugId = id }) {
   if (fromArchive) noteMetadata(scan, id, 'all', findings, await archiveMetadata(root, scan, sourcePath), true, sourcePath);
   const group = imports[SOURCE_ID];
   const previous = group[sourcePath] || (formerPath && group[formerPath]);
@@ -200,6 +211,7 @@ async function planChange({ root, workspace, imports, snapshot, scan, id, findin
     return item;
   }
   if (previous) {
+    if (fromArchive && formerPath && group[formerPath] === previous) matchedFormer?.add(formerPath);
     const reused = await reuseChange({ root, workspace, previous, sourceFiles, sourcePath, item, findings, actions, imports, names });
     if (fromArchive && reused.decision !== 'conflict') {
       if (formerPath && group[formerPath] === previous) delete group[formerPath];
@@ -515,10 +527,10 @@ async function decideImport(root, previous, sourceFiles, sourcePath, aligned) {
 function specsDigest(scan) {
   return digest(Buffer.from((scan.specs || []).map(file => `${file.path}:${file.sha256}`).sort().join('\n')));
 }
-function planCutover({ scan, findings, imports }) {
+function planCutover({ scan, findings, imports, matchedFormer = new Set() }) {
   const directories = new Set(scan.directories);
   for (const sourcePath of Object.keys(imports[SOURCE_ID] || {})) {
-    if (directories.has(sourcePath)) continue;
+    if (directories.has(sourcePath) || matchedFormer.has(sourcePath)) continue;
     findings.push({ severity: 'block', path: sourcePath, message: '活动映射对应的 change 已不在活动目录或归档历史中', hint: '确认本地改动后处置旧活动记录，再重新预览' });
   }
 }
@@ -535,9 +547,9 @@ function finish(root, options, plan) {
   const messages = [];
   if (empty) messages.push('无可迁移项');
   else if (canApply && !plan.actions.length) {
-    messages.push(`已预览迁移：${modeName(plan.mode)}。没有需要写入的变更，已迁入的 ${plan.reused} 个 Feature 保持不变。`);
+    messages.push(`已预览迁移（只读，未写入）：${modeName(plan.mode)}。没有需要写入的变更，已迁入的 ${plan.reused} 个 Feature 保持不变。`);
   } else if (canApply) {
-    messages.push(`已预览迁移：${modeName(plan.mode)}。将新增 ${plan.created} 个 Feature，复用 ${plan.reused} 个 Feature。核对清单后，使用本次 revision 提交。`);
+    messages.push(`已预览迁移（只读，未写入）：${modeName(plan.mode)}，预计新增 ${plan.created} 个 Feature，复用 ${plan.reused} 个 Feature。核对清单后，执行下方命令提交：`);
     if (plan.actions.length) messages.push('执行期间请暂停编辑预览列出的受影响文件，完成后即可继续编辑。');
     const links = plan.findings.filter(item => item.code === 'link');
     if (links.length) messages.push(`有 ${links.length} 条指向变更目录之外的相对引用，已写入预览 findings 和 Feature 索引。`);
@@ -554,14 +566,22 @@ function finish(root, options, plan) {
 export async function submitMigration(project, options, revision, hooks = {}) {
   const plan = await planMigration(project, options);
   const result = await submitTransaction(plan.root, plan, revision, { ...hooks, replan: () => planMigration(project, options) });
-  result.messages = plan.messages;
   result.items = plan.items;
-  result.submit = plan.submit;
+  result.submit = null;
   result.completion = plan.operation === 'cutover'
     ? '已切换到 my-ai-infra。活动 change 与已归档 change 已按 Feature 布局对齐。已归档 change 的 Phase 为 done，列在 ROADMAP 已完成。原 OpenSpec 文件已保留。'
     : plan.operation === 'import'
       ? `已将 ${plan.selection[0]} 导入 Feature ${plan.items[0]?.feature?.split('/').at(-1) || ''}。OpenSpec 继续维护现行规格和归档。`
       : `已导入 ${plan.selection.length} 个 OpenSpec 变更。OpenSpec 继续维护现行规格和归档。`;
+  if (result.applied) {
+    result.messages = result.cleanupPending
+      ? [result.completion, '事务已提交，但临时日志尚未清理；请执行 mai migrate recover --dry-run 清理日志。']
+      : [result.completion];
+  } else if (result.unchanged) {
+    result.messages = [`没有需要写入的变更，已迁入的 ${plan.reused} 个 Feature 保持不变。`];
+  } else {
+    result.messages = plan.messages;
+  }
   return result;
 }
 

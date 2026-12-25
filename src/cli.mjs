@@ -97,8 +97,10 @@ function once(args) {
 function emit(payload, plan, completion) {
   const { revision, submit, ...rest } = payload;
   console.log(json({ ...rest, revision, submit, ...(completion ? { completion } : {}) }));
-  if (process.stderr.isTTY) for (const message of plan.messages || []) console.error(message);
-  if (completion && process.stderr.isTTY) console.error(completion);
+  if (process.stderr.isTTY) {
+    for (const message of plan.messages || []) console.error(message);
+    if (completion && !(plan.messages || []).includes(completion)) console.error(completion);
+  }
   const empty = (plan.messages || []).some(message => message === '无可迁移项' || message.includes('无须恢复'));
   if (!plan.canApply && !empty) process.exitCode = 2;
 }

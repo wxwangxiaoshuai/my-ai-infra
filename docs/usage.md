@@ -145,7 +145,7 @@ mai migrate openspec --change add-login --revision HASH
 mai migrate recover --dry-run
 ```
 
-预览 JSON 写到 stdout，`revision` 和可复制的提交命令放在结果末尾。终端还会给出摘要，最后一行是提交命令。输出被重定向时只保留 JSON。不可提交时不打印提交命令，并退出 2。没有活动 change 的 `--active`，以及 `changes/` 里没有活动 change、归档 change 和其他条目的 `--all`，报告无可迁移项并退出 0。`--all` 遇到非 change 文件、软链接、特殊文件，或没有顶层提案、设计、任务、差量而只包含嵌套 change 的目录时，列出路径并阻塞，不建立 Feature，也不接管维护权。`--changes` 必须带上至少一个 ID，缺少取值时退出 1。找不到指定的活动 change，或提交过期 revision 时退出 2。同时选择两种范围属于参数错误，退出 1。这些情况均不会写入文件。
+预览 JSON 写到 stdout，`revision` 和可复制的提交命令放在结果末尾。终端还会给出只读预览摘要，最后一行是提交命令；提交成功后 `submit` 为 `null`，仅输出完成摘要。输出被重定向时只保留 JSON。不可提交时不打印提交命令，并退出 2。没有活动 change 的 `--active`，以及 `changes/` 里没有活动 change、归档 change、已有导入映射和其他条目的 `--all`，报告无可迁移项并退出 0。无可迁移 change 时若 `changes/` 下存在非 change 文件，或 `--all` 遇到软链接、特殊文件、没有顶层提案/设计/任务/差量而只包含嵌套 change 的目录时，列出路径并阻塞，不建立 Feature，也不接管维护权。`--changes` 必须带上至少一个 ID，缺少取值时退出 1。找不到指定的活动 change，或提交过期 revision 时退出 2。同时选择两种范围属于参数错误，退出 1。这些情况均不会写入文件。
 
 每个活动 change 按 MAI 布局对齐，原 `openspec/` 保持只读：
 
@@ -162,7 +162,7 @@ mai migrate recover --dry-run
 
 Feature 编号从 999 递减，同一次提交内按 change ID 排序占用。实际目录以预览 JSON 的 `feature` 字段为准，例如 `mai-specs/997-add-login/`。重复导入复用原编号。迁移状态记录每个生成产物的摘要，包括源材料缺失时生成的 PRD 和技术方案。源和有基线的目标同时变更时，预览会阻塞。旧状态未记录摘要的已有目标也受保护，只在其与本次生成结果一致时继续。
 
-状态在 `mai-specs/.mai-migration/state.json`，应纳入版本库。同目录的 `.gitignore` 排除 `pending/`。工作区锁是 `mai-specs/.feature-init.lock`，只在写入期间存在。执行期间暂停编辑预览列出的文件。写入中断时先执行 `mai migrate recover --dry-run`；没有未完成事务时，它说明无须恢复。常见阻塞见 [故障排查](troubleshooting.md)。
+状态在 `mai-specs/.mai-migration/state.json`，应纳入版本库。同目录的 `.gitignore` 排除 `pending/`。工作区锁是 `mai-specs/.feature-init.lock`，只在写入期间存在。执行期间暂停编辑预览列出的文件。写入中断时先执行 `mai migrate recover --dry-run`；有待恢复事务时，预览末行会给出可直接执行的恢复命令，没有未完成事务时说明无须恢复。常见阻塞见 [故障排查](troubleshooting.md)。
 
 ## 单一内容源与已有项目兼容
 

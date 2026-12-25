@@ -328,12 +328,19 @@ export async function planRecovery(root, project, options = {}) {
     snapshot.push({ path: entry.path, phase: entry.phase, sha256: actual?.sha256 || null });
   }
   const revision = revisionOf({ root, operation: 'recover', committed: pending.committed, journal: pending.journal.revision, snapshot });
+  const submit = `mai migrate recover --revision ${revision}${project ? ` --project ${quoteArgument(root)}` : ''}`;
   return {
     operation: 'recover', canApply: true, revision, committed: pending.committed, findings: [],
-    messages: [pending.committed ? '事务已提交，恢复只会清理日志。' : '事务未提交，恢复会逆序撤回仍能证明属于本次操作的写入。', '执行期间请暂停编辑预览列出的受影响文件，完成后即可继续编辑。'],
+    messages: [
+      pending.committed
+        ? '已预览恢复（只读，未写入）：事务已提交，恢复只会清理日志。核对后执行下方命令：'
+        : '已预览恢复（只读，未写入）：事务未提交，恢复会逆序撤回仍能证明属于本次操作的写入。核对后执行下方命令：',
+      '执行期间请暂停编辑预览列出的受影响文件，完成后即可继续编辑。',
+      submit,
+    ],
     affected: pending.journal.actions.map(entry => entry.path),
     actions: pending.journal.actions.map(entry => ({ path: entry.path, role: entry.role, action: pending.committed ? 'cleanup' : 'rollback' })),
-    submit: `mai migrate recover --revision ${revision}${project ? ` --project ${quoteArgument(root)}` : ''}`,
+    submit,
   };
 }
 
@@ -359,7 +366,7 @@ export async function submitRecovery(root, expectedRevision, hooks = {}) {
     const lock = lockPath(root);
     await fs.rm(path.join(lock, 'owner.json'), { force: true });
     await fs.rmdir(lock).catch(error => { if (!['ENOENT', 'ENOTEMPTY'].includes(error.code)) throw error; });
-    return { ...again, applied: true, messages: ['已恢复到可继续预览的状态。'] };
+    return { ...again, applied: true, submit: null, messages: ['已完成恢复：现场已恢复到可继续预览的状态。'] };
   } catch (error) {
     if (!started) await releaseRecovery(root, token);
     throw error;

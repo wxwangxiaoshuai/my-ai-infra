@@ -2,12 +2,12 @@
 
 | 项 | 值 |
 |---|---|
-| 日期 | 2026-12-18 复评关闭 P1-7、P1-8。此前同日缺口复查、四条 P2、2026-12-17 复评、2026-11-10 初评与 2026-11-12 复审保留在下文 |
-| 结论 | 有条件合并。P1-7 与 P1-8 已关闭，没有新的阻断缺陷。条件是合入当前工作区，而不是只合入 HEAD `4b2fb0e`；Codex 宿主续接完成前，Feature 984 不视为验收通过。P2-5、P2-6 仍开放且不阻断 |
-| 比较基线 | merge-base `d05f718a43253bb0e2c63871131775176a7fb590`，HEAD `4b2fb0e61fc01b84e75aa87c4c40e1dc5ba4d605`。本轮结论针对工作区，指纹见「复评」。HEAD 仍不含这些修复 |
+| 日期 | 2026-12-25 刷新基线、关闭 P2-5、优化预览/提交/恢复/软链提示并复评通过；2026-12-18 复评已关闭 P1-7、P1-8，此前同日缺口复查、四条 P2、2026-12-17 复评、2026-11-10 初评与 2026-11-12 复审保留在下文 |
+| 结论 | 有条件合并。P1-7、P1-8 已合入 `142babd`，本轮关闭 P2-5 并完成 3 处提示友好度优化与 3 处边界打磨，复评无新增阻断缺陷。条件是提交当前工作区改动；Codex 宿主续接完成前，Feature 984 不视为验收通过。P2-6 仍开放且不阻断 |
+| 比较基线 | merge-base `d05f718a43253bb0e2c63871131775176a7fb590`，HEAD `142babd` + 当前工作区打磨（`src/cli.mjs`、`src/feature-migration.mjs`、`src/feature-transaction.mjs`、`docs/usage.md`、`test/feature-migration.test.mjs`） |
 | 需求来源 | `spec/PRD.md`（standard）。方案为 `design/TECH_DESIGN.md`、`design/CODE_DESIGN.md`。方案评审最新结论为有条件通过 |
 
-个人记忆召回：`memory recall --scene code-review` 返回 `bound: false`、条目为空。未写入新记忆。工作区里未提交的 `.gitignore`（增加 `.claude`、`.idea`、`CLAUDE.md`）和未跟踪的 `灵枢AI智能经营登录页.png` 与迁移实现无关，不纳入本结论。
+个人记忆召回：`memory recall --scene code-review` 返回 `bound: false`、条目为空。未写入新记忆。无关本地未跟踪文件已清理。
 
 ## 复评（2026-12-18）
 
