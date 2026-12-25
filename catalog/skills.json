@@ -131,6 +131,13 @@
       "category": "workflow",
       "default": false,
       "aliases": []
+    },
+    {
+      "name": "my-refine-tech-design",
+      "label": "技术方案精修规范",
+      "category": "sdd",
+      "default": false,
+      "aliases": []
     }
   ],
   "removedSkills": [

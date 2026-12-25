@@ -83,6 +83,7 @@ deliverables:
 - assets/skills/my-auto-design/SKILL.md
 - assets/skills/my-auto-design/agents/openai.yaml
 - assets/skills/my-simple-feature/SKILL.md
+- assets/skills/my-refine-tech-design/SKILL.md
 - assets/skills/my-simple-feature/agents/openai.yaml
 - assets/skills/my-init-repo-memory/SKILL.md
 - assets/skills/my-init-repo-memory/agents/openai.yaml

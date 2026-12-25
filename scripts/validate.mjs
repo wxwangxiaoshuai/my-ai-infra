@@ -29,6 +29,8 @@ for (const [,relative] of canonicalBlock.matchAll(/^  [a-z_]+: (.+)$/gm)) {
 }
 const deliverables = manifest.split('deliverables:\n')[1]?.split('\nvalidation:')[0] || '';
 for (const [,relative] of deliverables.matchAll(/^- (.+)$/gm)) check(await exists(relative), `Missing manifest deliverable: ${relative}`);
+// fork 自有 Skill：作者不受上游 andy 约束
+const CUSTOM_SKILLS = new Set(['my-refine-tech-design']);
 for (const { name } of BUILTINS) {
   try {
     const text = await fs.readFile(path.join(root, 'assets/skills', name, 'SKILL.md'), 'utf8');
@@ -38,7 +40,7 @@ for (const { name } of BUILTINS) {
     if (header) {
       const [identity, description, compatibility, author, source] = header.slice(1).map(s => JSON.parse(s));
       check(identity === name && /[\u4e00-\u9fff]/u.test(description) && /[\u4e00-\u9fff]/u.test(compatibility), `Invalid identity or Chinese metadata: ${name}`);
-      check(author === 'andy' && source === `assets/skills/${name}/SKILL.md`, `Invalid author/source: ${name}`);
+      check((author === 'andy' || CUSTOM_SKILLS.has(name)) && source === `assets/skills/${name}/SKILL.md`, `Invalid author/source: ${name}`);
     }
     check(deliverables.split('\n').includes(`- assets/skills/${name}/SKILL.md`), `Missing deliverable: ${name}`);
   } catch (e) { errors.push(`${name}: ${e.message}`); }
