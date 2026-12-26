@@ -68,6 +68,11 @@ function parse(args) {
     if (equal >= 0) { if (!arg.slice(equal + 1)) throw Error(`Missing value for --${name}`); options[name] = arg.slice(equal + 1); continue; }
     if (!args[i + 1] || args[i + 1].startsWith('--')) throw Error(`Missing value for ${arg}`);
     options[name] = args[++i];
+    if (name === 'changes' && !options[name].includes(',')) {
+      const values = [options[name]];
+      while (args[i + 1] && !args[i + 1].startsWith('--')) values.push(args[++i]);
+      options[name] = values.join(',');
+    }
   }
   return { positionals, options };
 }
@@ -113,9 +118,6 @@ async function workspaceCommand(positionals, options, args) {
   const project = options.project || process.cwd();
   if (options.help && sub === 'recover') { console.log('mai migrate recover (--dry-run | --revision HASH) [--project PATH]\n无事务时说明无须恢复。'); return; }
   if (options.help || !sub || !['openspec', 'recover'].includes(sub)) { console.log(migrationHelp(sub)); if (!options.help) process.exitCode = 1; return; }
-  if (sub === 'openspec' && typeof options.changes === 'string' && positionals.length > 2) {
-    options.changes = [options.changes, ...positionals.splice(2)].join(',');
-  }
   if (positionals.length !== 2) throw Error('迁移命令只接受一个来源。使用 mai migrate --help');
   if (sub === 'recover') {
     if (!options['dry-run'] && !options.revision) throw Error('恢复需要 --dry-run 或本次预览的 --revision');

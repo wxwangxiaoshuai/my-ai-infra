@@ -42,7 +42,14 @@ function scalar(raw) {
   }
   if (value.startsWith("'")) {
     if (!value.endsWith("'") || value.length < 2) throw new Error('字符串未闭合');
-    return value.slice(1, -1).replaceAll("''", "'");
+    const inner = value.slice(1, -1);
+    for (let i = 0; i < inner.length; i++) {
+      if (inner[i] === "'") {
+        if (inner[i + 1] === "'") { i++; continue; }
+        throw new Error('不支持的 YAML 语法');
+      }
+    }
+    return inner.replaceAll("''", "'");
   }
   if (/^[\[\]{}&*!|>@`]/.test(value) || /\s#/.test(value) || value.includes(': ')) throw new Error('不支持的 YAML 语法');
   if (value === 'true') return true;
@@ -53,30 +60,48 @@ function scalar(raw) {
 
 export function inspectMetadata(bytes) {
   if (bytes === null) return failure('缺少 .openspec.yaml，schema 待核对');
-  const text = bytes.toString('utf8');
-  if (!Buffer.from(text).equals(bytes)) return failure('元数据不是 UTF-8');
+  const rawText = bytes.toString('utf8');
+  if (!Buffer.from(rawText).equals(bytes)) return failure('元数据不是 UTF-8');
+  const text = rawText.startsWith('\uFEFF') ? rawText.slice(1) : rawText;
   const value = Object.create(null), unknown = [];
   try {
-    let sequence = null;
+    let sequence = null, blockIndent = null;
     for (const line of text.split(/\r?\n/)) {
       if (!line.trim() || /^\s*#/.test(line)) continue;
       const visible = stripComment(line);
       if (!visible.trim()) continue;
-      if (/^\s+/.test(visible)) {
-        const item = visible.match(/^  -\s+(.+)$/);
+      if (visible.startsWith('\t')) throw new Error('不支持的缩进');
+      const indentMatch = visible.match(/^( +)(.*)$/);
+      if (indentMatch) {
+        const indent = indentMatch[1].length;
+        const body = indentMatch[2];
         if (sequence === 'initiative') {
-          const field = visible.match(/^  (store|id):\s+(.+)$/);
+          if (blockIndent === null) blockIndent = indent;
+          else if (indent !== blockIndent) throw new Error('不支持的缩进');
+          const field = body.match(/^(store|id):\s+(.+)$/);
           if (!field || Object.hasOwn(value.initiative, field[1])) throw new Error('无效 initiative 字段');
           value.initiative[field[1]] = scalar(field[2]);
           continue;
         }
+        const item = body.match(/^-\s+(.+)$/);
         if (!item || sequence !== 'affected_areas') throw new Error('不支持的嵌套语法');
+        if (blockIndent === null) blockIndent = indent;
+        else if (indent !== blockIndent) throw new Error('不支持的缩进');
         const parsed = scalar(item[1]);
         if (typeof parsed !== 'string' || !parsed) throw new Error('affected_areas 必须是字符串数组');
         value.affected_areas.push(parsed);
         continue;
       }
+      if (sequence === 'affected_areas' && /^-\s+(.+)$/.test(visible)) {
+        if (blockIndent === null) blockIndent = 0;
+        else if (blockIndent !== 0) throw new Error('不支持的缩进');
+        const parsed = scalar(visible.match(/^-\s+(.+)$/)[1]);
+        if (typeof parsed !== 'string' || !parsed) throw new Error('affected_areas 必须是字符串数组');
+        value.affected_areas.push(parsed);
+        continue;
+      }
       sequence = null;
+      blockIndent = null;
       const match = visible.match(/^([a-zA-Z][a-zA-Z0-9_-]*):(?:\s*(.*))?$/);
       if (!match) throw new Error('不支持的顶层语法');
       const [, key, raw = ''] = match;

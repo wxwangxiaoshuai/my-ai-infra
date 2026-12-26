@@ -145,6 +145,7 @@ function rowCells(line) {
 
 export function moveRoadmapRow(source, id, destination) {
   const cr = source.includes('\r\n') ? '\r' : '';
+  const hadTrailingNewline = source.endsWith('\n');
   const lines = source.split('\n');
   const matches = lines.flatMap((line, index) => /^\s*\|/.test(line) && rowCells(line)[0] === id ? [index] : []);
   if (matches.length !== 1) throw conflict(matches.length ? `ROADMAP contains multiple rows for ${id}; resolve the index before archiving` : `ROADMAP has no row for ${id}`);
@@ -154,7 +155,9 @@ export function moveRoadmapRow(source, id, destination) {
   let bounds = sectionBounds(lines, destination);
   if (!bounds) {
     if (lines.length && lines.at(-1) === '') lines.pop();
-    lines.push('', `## ${destination}`, '', '| 需求 | 标题 | 规格 | 优先级 | 说明 |', '|---|---|---|---|---|');
+    if (cr && lines.length && !lines.at(-1).endsWith('\r')) lines[lines.length - 1] += cr;
+    lines.push(cr, `## ${destination}${cr}`, cr, `| 需求 | 标题 | 规格 | 优先级 | 说明 |${cr}`, `|---|---|---|---|---|${cr}`);
+    if (hadTrailingNewline) lines.push('');
     bounds = sectionBounds(lines, destination);
   }
   const header = lines.findIndex((line, index) => index >= bounds.start && index < bounds.end && /^\s*\|/.test(line));

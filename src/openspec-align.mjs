@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { conflict } from './feature-transaction.mjs';
-import { maskMarkdownLines, parseDelta } from './spec-delta.mjs';
+import { maskMarkdownLines, parseDelta, splitInlineCode } from './spec-delta.mjs';
 
 // 缺少项目布局契约时沿用随包默认路径；调用方传入项目 FEATURE_LAYOUT.json 登记的 prd 与 design 路径。
 export const defaultTargets = { proposal: 'spec/PRD.md', design: 'design/TECH_DESIGN.md' };
@@ -24,7 +24,7 @@ export function alignChange({ id, featureName, profile, sourcePath, files, targe
   const tasks = textOf('tasks.md');
   const deltas = classified.filter(file => file.relative !== 'proposal.md' && mergedSource(file.relative) === 'proposal').sort((a, b) => a.relative.localeCompare(b.relative));
   const prd = renderPrd({ id, featureName, profile, sourcePath, proposal, deltas, tasks, design, byProject, targets });
-  const tech = renderDesign({ id, featureName, profile, sourcePath, proposal: Boolean(proposal), design, tasks, targets });
+  const tech = renderDesign({ id, featureName, profile, sourcePath, hasPrd: Boolean(proposal || deltas.length > 0), design, tasks, targets });
   const attachments = classified.filter(file => file.targetRel && !mergedSource(file.relative));
   const outputs = new Map([[targets.proposal, Buffer.from(prd)], [targets.design, Buffer.from(tech)]]);
   checkOutputPaths(['BRIEF.md', 'context/_INDEX.md', targets.proposal, targets.design, ...attachments.map(file => file.targetRel)]);
@@ -57,9 +57,8 @@ function targetFor(relative, targets) {
   if (relative === '.openspec.yaml') return null;
   const artifact = mergedSource(relative);
   if (artifact) return targets[artifact];
-  // Keep OpenSpec's index as material alongside the generated MAI index.
-  relative = relative.replace(/(^|\/)_INDEX\.md(?=\/|$)/gi, '$1_INDEX.openspec.md');
-  if (relative.split('/').at(-1).toLowerCase() === 'brief.md') relative = relative.replace(/brief\.md$/i, 'BRIEF.openspec.md');
+  // Keep OpenSpec's top-level index as material alongside the generated MAI context/_INDEX.md.
+  if (relative.toLowerCase() === '_index.md') relative = '_INDEX.openspec.md';
   return `context/${relative}`;
 }
 
@@ -155,9 +154,9 @@ ${pending.length ? pending.map(item => `| ${cell(item)} | \`${sourcePath}\` | �
 `;
 }
 
-function renderDesign({ id, featureName, profile, sourcePath, proposal, design, tasks, targets }) {
+function renderDesign({ id, featureName, profile, sourcePath, hasPrd, design, tasks, targets }) {
   const back = link(targets.design, 'BRIEF.md');
-  const source = proposal ? `[PRD](${link(targets.design, targets.proposal)})` : `\`${sourcePath}\``;
+  const source = hasPrd ? `[PRD](${link(targets.design, targets.proposal)})` : `\`${sourcePath}\``;
   const taskBody = tasks?.trim() || '来源没有 tasks.md，当前不可接续。';
   const parts = designParts(design);
   const designBody = [parts.context, parts.goals, parts.rest].filter(Boolean).join('\n\n') || '来源没有 design.md。技术方案只登记已有任务，不补写未提供的设计。';
@@ -260,7 +259,12 @@ function headingBlocks(text) {
   let title = '';
   for (const [index, line] of lines.entries()) {
     const top = !mask[index] && line.match(/^ {0,3}#[ \t]+(.+?)\s*$/);
-    if (top) { title ||= top[1]; continue; }
+    if (top) {
+      if (!title) { title = top[1]; continue; }
+      current = { title: top[1], body: [] };
+      blocks.push(current);
+      continue;
+    }
     const heading = !mask[index] && line.match(/^ {0,3}##[ \t]+(.+?)\s*$/);
     if (heading) {
       current = { title: heading[1], body: [] };
@@ -388,10 +392,10 @@ function rewriteMarkdown(text, fromProjectFile, targetRel, sourcePath, featureNa
   const mask = maskMarkdownLines(lines.map(line => line.replace(/\r$/, '')));
   const rewritten = lines.map((line, index) => {
     if (mask[index]) return line;
-    return line.replace(/(!?\[[^\]]*]\()([^)]+)(\))/g, (all, open, destination, close) => {
+    return splitInlineCode(line).map(segment => segment.code ? segment.text : segment.text.replace(/(!?\[[^\]]*]\()([^)]+)(\))/g, (all, open, destination, close) => {
       const next = rewriteDestination(destination, fromProjectFile, targetRel, sourcePath, featureName, byProject);
       return next ? `${open}${next}${close}` : all;
-    });
+    })).join('');
   });
   return rewritten.join('\n');
 }
@@ -418,7 +422,7 @@ function rewriteDestination(raw, fromProjectFile, targetRel, sourcePath, feature
   const fromDir = path.posix.dirname(path.posix.join('mai-specs', featureName, targetRel));
   let relative = path.posix.relative(fromDir, to);
   if (!relative.startsWith('.')) relative = `./${relative}`;
-  return `${relative}${tail}`;
+  return `${encodeURI(relative)}${tail}`;
 }
 
 function oneLine(value) {

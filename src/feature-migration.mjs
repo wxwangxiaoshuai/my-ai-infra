@@ -4,15 +4,15 @@ import { safe } from './fs.mjs';
 import { scanOpenSpec } from './migrations/openspec-scan.mjs';
 import { SOURCE_ID, SOURCE_VERSION } from './migrations/openspec.mjs';
 import { moveRoadmapRow, readWorkspace, renderFeature, reserveFeature, table } from './migrations/workspace.mjs';
-import { conflict as blocked, digest, publicPlan, quoteArgument, revisionOf, submitTransaction } from './feature-transaction.mjs';
+import { conflict as blocked, digest, inspectPending, publicPlan, quoteArgument, revisionOf, submitTransaction } from './feature-transaction.mjs';
 import { alignChange, defaultTargets, titleFromProposal } from './openspec-align.mjs';
-import { maskMarkdownLines } from './spec-delta.mjs';
+import { maskMarkdownLines, splitInlineCode } from './spec-delta.mjs';
 import { inspectMetadata } from './migrations/openspec-metadata.mjs';
 
 const statePath = 'mai-specs/.mai-migration/state.json';
 const ignorePath = 'mai-specs/.mai-migration/.gitignore';
 const doneTask = '该 change 在 OpenSpec 已归档。BRIEF Phase 记为 done，ROADMAP 记在已完成。材料已对齐；迁移不重新评审。';
-const emptyState = () => ({ version: 1, authority: { owner: 'external', sourceId: null }, cutover: null, imports: {}, archives: {} });
+const emptyState = () => ({ version: 1, authority: { owner: 'external', sourceId: null }, cutover: null, imports: {} });
 
 async function readBytes(root, relative) {
   let file;
@@ -40,7 +40,7 @@ export async function loadMigrationState(root) {
   let state;
   try { state = JSON.parse(current.bytes.toString('utf8')); }
   catch { throw blocked(`迁移状态无法解析：${statePath}`); }
-  if (state?.version !== 1 || !state.authority || !state.imports || !state.archives) throw blocked(`迁移状态与 Feature 记录不一致：${statePath}`);
+  if (state?.version !== 1 || !state.authority || !state.imports) throw blocked(`迁移状态与 Feature 记录不一致：${statePath}`);
   const features = new Set();
   for (const entry of Object.values(state.imports[SOURCE_ID] || {})) {
     if (!entry || !/^mai-specs\/\d{3}-[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/.test(entry.featurePath) ||
@@ -109,6 +109,23 @@ export async function planMigration(project, options) {
   const mode = scan.selection.mode;
   const active = scan.members.filter(entry => entry.kind === 'directory' && entry.name !== 'archive').map(entry => entry.name);
   const specs = specsDigest(scan);
+  const pending = await inspectPending(root);
+  if (pending) {
+    const message = pending.committed
+      ? '存在已提交但尚未清理的迁移日志'
+      : '存在未完成的迁移事务，当前迁移状态尚未提交';
+    const hint = pending.committed
+      ? '先执行 mai migrate recover --dry-run，确认后用本次 revision 清理日志，再重新预览'
+      : '先执行 mai migrate recover --dry-run，确认后用本次 revision 恢复，再重新预览';
+    return finish(root, options, {
+      operation: mode === 'all' ? 'cutover' : mode === 'change' ? 'import' : 'batch',
+      mode, selection: scan.selection.ids, created: 0, reused: 0,
+      authority: pending.committed && !loaded.error && state.authority.owner === 'mai' ? 'mai' : 'openspec',
+      members: scan.members, items: [], actions: [],
+      findings: [{ severity: 'block', path: 'mai-specs/.mai-migration/pending', message, hint }],
+      specs,
+    });
+  }
   const noActiveChange = !scan.selection.ids.length;
   const noArchiveChange = !archiveEntries(scan).length;
   const strayMembers = scan.members.filter(member => member.name !== 'archive' && member.kind !== 'directory');
@@ -118,7 +135,10 @@ export async function planMigration(project, options) {
     if (!emptyFindings.length) emptyFindings.push({ severity: 'info', message: '无可迁移项' });
     return finish(root, options, { operation: mode === 'all' ? 'cutover' : 'batch', mode, selection: [], created: 0, reused: 0, authority: 'openspec', members: scan.members, items: [], actions: [], findings: emptyFindings, specs });
   }
-  if (state.authority.owner === 'mai' && mode !== 'all') findings.push({ severity: 'block', path: statePath, message: 'MAI 已接管现行规格，不能再从 OpenSpec 增量导入', hint: '后续变更直接在 MAI 工作区维护', permanent: true });
+  if (state.authority.owner === 'mai' && mode !== 'all') {
+    findings.push({ severity: 'block', path: statePath, message: 'MAI 已接管现行规格，不能再从 OpenSpec 增量导入', hint: '后续变更直接在 MAI 工作区维护', permanent: true });
+    return finish(root, options, { operation: mode === 'change' ? 'import' : 'batch', mode, selection: scan.selection.ids, created: 0, reused: 0, authority: 'mai', members: scan.members, items: [], actions: [], findings, specs });
+  }
   if (mode === 'all' && state.authority.owner === 'mai' && state.authority.sourceId === SOURCE_ID) {
     const digestNow = digest(Buffer.from(scan.files.map(file => `${file.path}:${file.sha256}`).sort().join('\n')));
     const drift = state.cutover?.sourceDigest !== digestNow;
@@ -167,7 +187,7 @@ export async function planMigration(project, options) {
     next.imports = imports;
     if (mode === 'all') {
       next.authority = { owner: 'mai', sourceId: SOURCE_ID };
-      next.cutover = { sourceId: SOURCE_ID, sourceDigest: digest(Buffer.from(scan.files.map(file => `${file.path}:${file.sha256}`).sort().join('\n'))), planRevision: null };
+      next.cutover = { sourceId: SOURCE_ID, sourceDigest: digest(Buffer.from(scan.files.map(file => `${file.path}:${file.sha256}`).sort().join('\n'))) };
     }
     const serialized = `${JSON.stringify(next, null, 2)}\n`;
     if (!loaded.bytes || loaded.bytes.toString('utf8') !== serialized) addText(actions, statePath, loaded.bytes ? { bytes: loaded.bytes, mode: loaded.mode || 0o644 } : null, serialized, 'state');
@@ -226,7 +246,15 @@ async function planChange({ root, workspace, imports, snapshot, scan, id, findin
   const featureName = item.feature.split('/').at(-1);
   const inputs = await loadInputs(root, sourceFiles, sourcePath);
   const targets = targetsOf(workspace.layout);
-  const aligned = alignChange({ id, featureName, profile: workspace.profile, sourcePath, files: inputs, targets });
+  let aligned;
+  try { aligned = alignChange({ id, featureName, profile: workspace.profile, sourcePath, files: inputs, targets }); }
+  catch (error) {
+    if (error.exitCode === 2) {
+      findings.push({ severity: 'block', id, path: sourcePath, message: error.message, hint: '调整冲突的文件名或项目布局后重新预览' });
+      return item;
+    }
+    throw error;
+  }
   for (const message of aligned.warnings) findings.push({ severity: 'warning', code: 'capability', id, message });
   const occupied = [];
   for (const output of aligned.outputs) occupied.push(await maybeBytes(root, `${item.feature}/${output.targetRel}`));
@@ -269,7 +297,15 @@ async function reuseChange({ root, workspace, previous, sourceFiles, sourcePath,
   }
   const targets = targetsOf(workspace.layout);
   const inputs = await loadInputs(root, sourceFiles, sourcePath);
-  const aligned = alignChange({ id: item.id, featureName, profile: workspace.profile, sourcePath, files: inputs, targets });
+  let aligned;
+  try { aligned = alignChange({ id: item.id, featureName, profile: workspace.profile, sourcePath, files: inputs, targets }); }
+  catch (error) {
+    if (error.exitCode === 2) {
+      findings.push({ severity: 'block', id: item.id, path: sourcePath, message: error.message, hint: '调整冲突的文件名或项目布局后重新预览' });
+      return item;
+    }
+    throw error;
+  }
   const { decision, writes } = await decideImport(root, previous, sourceFiles, sourcePath, aligned);
   item.decision = decision;
   if (decision === 'conflict') {
@@ -332,8 +368,12 @@ async function indexNewMaterials(root, previous, aligned, sourcePath, actions) {
     : source + (source ? newline.repeat(2) : '') + ['## 本次补充的 OpenSpec 素材', '', '| 文件 | 类型 | 来源与原名 | 关键内容摘要 | 收集日期 | 派生自 |', '|---|---|---|---|---|---|', newRows].join(newline);
   addText(actions, indexPath, before, next, 'index');
 }
+const currentTaskPattern = /(?<=^|\r?\n)## 当前任务\r?\n[\s\S]*?(?=\r?\n## |$)/;
 function refreshCurrentTask(brief, nextTask) {
-  return brief.replace(/## 当前任务\n\n[\s\S]*?(?=\n## |$)/, section => migratedTaskSection(section) ? `## 当前任务\n\n${currentTaskText(nextTask)}` : section);
+  const newline = brief.includes('\r\n') ? '\r\n' : '\n';
+  return brief.replace(currentTaskPattern, section => migratedTaskSection(section)
+    ? `## 当前任务\n\n${currentTaskText(nextTask)}`.replaceAll('\n', newline)
+    : section);
 }
 // 产物位置取自项目 Feature 布局契约（mai-specs/FEATURE_LAYOUT.json 或随包默认）。
 function targetsOf(layout) {
@@ -346,10 +386,11 @@ function currentTaskText(nextTask) {
 }
 const migratedTaskSection = section => section.includes(snapshotMark) || section.includes('迁移没有把本变更标为完成');
 function markDone(brief) {
+  const newline = brief.includes('\r\n') ? '\r\n' : '\n';
   const phase = brief.replace(/^(\|\s*Phase\s*\|\s*)[A-Za-z][\w-]*(\s*\|)/m, '$1done$2');
-  const section = `## 当前任务\n\n${doneTask}\n`;
-  const existing = phase.match(/## 当前任务\n\n[\s\S]*?(?=\n## |$)/);
-  if (!existing) return `${phase.trimEnd()}\n\n${section}`;
+  const section = `## 当前任务\n\n${doneTask}\n`.replaceAll('\n', newline);
+  const existing = phase.match(currentTaskPattern);
+  if (!existing) return `${phase.trimEnd()}${newline}${newline}${section}`;
   return migratedTaskSection(existing[0]) ? phase.replace(existing[0], section) : phase;
 }
 function roadmapSectionOf(source, id) {
@@ -408,13 +449,16 @@ function markdownLinks(text) {
   const found = [];
   for (const [index, line] of lines.entries()) {
     if (mask[index]) continue;
-    for (const match of line.matchAll(/!?\[[^\]]*]\(([^)]+)\)/g)) {
-      let target = match[1].trim();
-      if (target.startsWith('<') && target.endsWith('>')) target = target.slice(1, -1).trim();
-      target = target.replace(/\s+["'][^"']*["']$/, '');
-      const href = target.split(/[?#]/)[0].trim();
-      if (!href || /^[a-z][a-z0-9+.-]*:/i.test(href)) continue;
-      found.push({ href, snippet: line.trim().slice(0, 160) });
+    for (const segment of splitInlineCode(line)) {
+      if (segment.code) continue;
+      for (const match of segment.text.matchAll(/!?\[[^\]]*]\(([^)]+)\)/g)) {
+        let target = match[1].trim();
+        if (target.startsWith('<') && target.endsWith('>')) target = target.slice(1, -1).trim();
+        target = target.replace(/\s+["'][^"']*["']$/, '');
+        const href = target.split(/[?#]/)[0].trim();
+        if (!href || /^[a-z][a-z0-9+.-]*:/i.test(href)) continue;
+        found.push({ href, snippet: line.trim().slice(0, 160) });
+      }
     }
   }
   return found;

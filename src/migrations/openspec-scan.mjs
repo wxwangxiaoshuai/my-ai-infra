@@ -9,7 +9,16 @@ import { conflict } from '../feature-transaction.mjs';
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 
 async function directory(root, relative) {
-  const file = await safe(root, relative);
+  let file;
+  try { file = await safe(root, relative); }
+  catch (error) {
+    if (/^Symlink (?:path|root):/.test(error.message)) {
+      const target = error.message.replace(/^Symlink (?:path|root):\s*/, '');
+      const rel = path.relative(path.resolve(root), target).split(path.sep).join('/') || relative;
+      throw conflict(`不支持软链接路径：${rel}（${error.message}）。请将该路径换成项目内普通目录后重新预览。`);
+    }
+    throw error;
+  }
   const info = await stat(file);
   if (!info) return null;
   if (!info.isDirectory()) throw conflict(`不是普通目录：${relative}`);

@@ -27,4 +27,4 @@
 - [产品规格与验收标准（有效需求源，待评审）](spec/PRD.md)
 - [技术方案与实施任务（待评审）](design/TECH_DESIGN.md) · [关键代码骨架](design/CODE_DESIGN.md)
 
-需求负责人已确认 AC-03 保留已同步结果，并要求批量导入在途 change。端到端 CLI 与可运行项目宿主接续均已验收通过。 [实施记录](review/IMPLEMENTATION.md) · [代码评审](review/code_review.md)
+需求负责人已确认 AC-03 保留已同步结果，并要求批量导入在途 change。20 项端到端验证场景（含 14 组前期 CLI 场景、Antigravity 宿主接续实测及本轮 5 项事务中断恢复与边界实测）和 383 项自动化测试均已通过；Codex 等其余宿主按需补验。[实施记录](review/IMPLEMENTATION.md) · [代码评审](review/code_review.md)

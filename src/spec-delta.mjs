@@ -37,6 +37,34 @@ export function maskMarkdownLines(lines) {
   return mask;
 }
 
+export function splitInlineCode(line) {
+  const segments = [];
+  let proseStart = 0;
+  let i = 0;
+  while (i < line.length) {
+    if (line[i] === '\\' && line[i + 1] === '`') { i += 2; continue; }
+    if (line[i] !== '`') { i++; continue; }
+    let ticks = 0;
+    while (i + ticks < line.length && line[i + ticks] === '`') ticks++;
+    let close = -1;
+    let j = i + ticks;
+    while (j < line.length) {
+      if (line[j] !== '`') { j++; continue; }
+      let count = 0;
+      while (j + count < line.length && line[j + count] === '`') count++;
+      if (count === ticks) { close = j; break; }
+      j += count;
+    }
+    if (close < 0) { i += ticks; continue; }
+    if (i > proseStart) segments.push({ code: false, text: line.slice(proseStart, i) });
+    segments.push({ code: true, text: line.slice(i, close + ticks) });
+    i = close + ticks;
+    proseStart = i;
+  }
+  if (proseStart < line.length) segments.push({ code: false, text: line.slice(proseStart) });
+  return segments;
+}
+
 function splitLines(text) {
   return text.split(/\r\n|\r|\n/);
 }
@@ -70,7 +98,7 @@ export function parseDelta(text, capability = 'spec') {
       finish();
       const operation = heading.title.match(/^(ADDED|MODIFIED|REMOVED|RENAMED) Requirements$/);
       if (!operation) {
-        if (/Requirements$/.test(heading.title)) findings.push({ blocking: true, message: `${capability} 含未支持的差量标题：${heading.title}` });
+        if (/Requirements$/.test(heading.title)) findings.push({ message: `${capability} 含未支持的差量标题：${heading.title}` });
         section = null;
         continue;
       }
@@ -80,7 +108,7 @@ export function parseDelta(text, capability = 'spec') {
     if (heading?.level === 3) {
       finish();
       if (!section) {
-        findings.push({ blocking: true, message: `${capability} 的需求「${heading.title}」不在差量章节中` });
+        findings.push({ message: `${capability} 的需求「${heading.title}」不在差量章节中` });
         continue;
       }
       block = { name: heading.title, raw: line, renames: [] };
@@ -92,7 +120,7 @@ export function parseDelta(text, capability = 'spec') {
         const last = sections.RENAMED.at(-1);
         if (rename[1] === 'FROM') sections.RENAMED.push({ name: rename[2], raw: '', renames: [rename[2]], to: null });
         else if (last && last.to === null) last.to = rename[2];
-        else findings.push({ blocking: true, message: `${capability} 的 RENAMED 条目 TO 没有紧随的 FROM` });
+        else findings.push({ message: `${capability} 的 RENAMED 条目 TO 没有紧随的 FROM` });
       }
       continue;
     }
@@ -106,7 +134,7 @@ export function parseDelta(text, capability = 'spec') {
   finish();
   for (const item of sections.RENAMED) {
     const from = item.renames?.[0] || item.name;
-    if (!item.to || item.renames?.length > 1) findings.push({ blocking: true, message: `${capability} 的改名必须是紧邻的 FROM 与 TO：${from}` });
+    if (!item.to || item.renames?.length > 1) findings.push({ message: `${capability} 的改名必须是紧邻的 FROM 与 TO：${from}` });
     item.from = requirementKey(from);
     item.to = item.to ? requirementKey(item.to) : '';
   }
@@ -115,7 +143,7 @@ export function parseDelta(text, capability = 'spec') {
     const seen = new Set();
     for (const name of names) {
       const fold = requirementFold(name);
-      if (seen.has(fold)) findings.push({ blocking: true, message: `${capability} 的 ${operation} 存在重复或仅空白/大小写不同的需求：${name}` });
+      if (seen.has(fold)) findings.push({ message: `${capability} 的 ${operation} 存在重复或仅空白/大小写不同的需求：${name}` });
       seen.add(fold);
     }
   }
@@ -123,16 +151,16 @@ export function parseDelta(text, capability = 'spec') {
   const modified = new Set(sections.MODIFIED.map(item => requirementKey(item.name)));
   const removed = new Set(sections.REMOVED.map(requirementKey));
   for (const name of modified) {
-    if (removed.has(name) || added.has(name)) findings.push({ blocking: true, message: `${capability} 的需求「${name}」同时出现在多个操作中` });
+    if (removed.has(name) || added.has(name)) findings.push({ message: `${capability} 的需求「${name}」同时出现在多个操作中` });
   }
-  for (const name of added) if (removed.has(name)) findings.push({ blocking: true, message: `${capability} 的需求「${name}」同时新增和删除` });
+  for (const name of added) if (removed.has(name)) findings.push({ message: `${capability} 的需求「${name}」同时新增和删除` });
   for (const item of sections.RENAMED) {
-    if (removed.has(item.from)) findings.push({ blocking: true, message: `${capability} 不能同时改名并删除「${item.from}」` });
-    if (modified.has(item.from)) findings.push({ blocking: true, message: `${capability} 改名后的修改必须使用新名称「${item.to}」` });
-    if (added.has(item.to)) findings.push({ blocking: true, message: `${capability} 的新名称「${item.to}」与新增需求冲突` });
+    if (removed.has(item.from)) findings.push({ message: `${capability} 不能同时改名并删除「${item.from}」` });
+    if (modified.has(item.from)) findings.push({ message: `${capability} 改名后的修改必须使用新名称「${item.to}」` });
+    if (added.has(item.to)) findings.push({ message: `${capability} 的新名称「${item.to}」与新增需求冲突` });
   }
   if (!sections.ADDED.length && !sections.MODIFIED.length && !sections.REMOVED.length && !sections.RENAMED.length) {
-    findings.push({ blocking: true, message: `${capability} 没有可识别的 ADDED、MODIFIED、REMOVED 或 RENAMED 操作` });
+    findings.push({ message: `${capability} 没有可识别的 ADDED、MODIFIED、REMOVED 或 RENAMED 操作` });
   }
   return { ...sections, findings, purpose: purposeOf(lines, mask) };
 }

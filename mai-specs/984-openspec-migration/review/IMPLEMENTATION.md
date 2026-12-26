@@ -1,6 +1,6 @@
 # Feature 984 实施记录
 
-> 状态：维护者复审项、提示优化、14 组端到端 CLI 场景及可运行项目宿主接续验收均已完成。
+> 状态：两轮维护者复审阻塞项与建议项已修复，374 项自动化测试、20 项端到端验收场景（含 Antigravity 宿主通过 `my-implement-code`、`my-review-code` 完成迁移后接续）已全部通过；Codex 等其余宿主按需补验。
 
 ## 产物
 
@@ -16,15 +16,15 @@
 - 范围与互斥：`--change`、`--changes`、`--active`、`--all` 互斥；`--changes` 支持空格或逗号分隔多个 ID；无迁移项的 `--active` 与真正空的 `--all` 退出 `0`；过期 `revision`、阻塞与冲突退出 `2`；非法选项或缺少参数退出 `1`。
 - 产物对齐与保护：提案和差量要求写入项目布局对应的 PRD 路径（默认 `spec/PRD.md`），设计与任务写入技术方案路径（默认 `design/TECH_DESIGN.md`），`.openspec.yaml` 不写入 Feature；`state.json` 记录全部实际生成产物（`outputs`）摘要，缺失源文件时生成的产物同样受保护，不静默覆写人工编辑。
 - 活动与归档：`--all` 对齐活动 change（Phase `draft`，ROADMAP「规划中」）和归档 change（Phase `done`，ROADMAP「已完成」）；活动与归档同名时独立建 Feature，已导入项移入归档后复用原编号并更新为 `done`；不创建 `mai-specs/specs/` 或 `mai-specs/history/`，不改写 `openspec/` 原文件。
-- 事务与安全：单变更、批量与整仓均为单事务写入；父目录或目标软链接给出带相对路径和修复指引的中文阻塞报错（退出码 `2`）；已提交未清理事务支持 `mai migrate recover` 清理日志并保留已写产物。
+- 事务与安全：单变更、批量与整仓均为单事务写入；`journal.json` 采用临时文件加 `rename` 原子写，`fs.open` 句柄使用 `try / finally` 释放，损坏日志与缺锁目录均返回退出码 `2`；`rollback()` 每撤回一项即持久化 `phase: 'rolled-back'`，中途遇外部改动失败后修正并重跑 `recover` 可完成闭环；`planMigration()` 在信任 `state.authority` 前只读检查 `pending/`，未提交或已提交未清理事务均阻塞并指引 `mai migrate recover --dry-run`；`assertWritableWorkspace()` 移除无锁自动删除，避免并发破坏现场；父目录或源目录软链接均给出带相对路径和修复指引的中文阻塞报错（退出码 `2`）。
 
 ## 编号
 
 合入 `origin/main`（`d05f718`，`0.0.17-beta.1`）后，`986` 为 `986-antigravity-adapter`，`985` 为 `985-workbuddy-adapter`，降序分配器下一可用号为 `984`。隔离目录仅放上游占号与 `ROADMAP.md` 时，`init-feature.mjs --check --slug openspec-migration` 返回 `ready: true`；当前仓库执行 `validate-feature.mjs --feature mai-specs/984-openspec-migration` 返回 `valid: true`（0 issues、0 warnings）。
 
-## 最新端到端验收记录（2026-12-25）
+## 最新端到端与回归验收记录（2026-12-25 ~ 2026-12-26）
 
-基于最新代码（`feat/openspec-migration` @ `142babd` + 本轮提示与边界打磨，合入基线 `origin/main` `d05f718`），在独立本地测试环境（14 组隔离场景目录）中通过 CLI 逐项执行端到端迁移验收，全部通过：
+基于 `feat/openspec-migration`（基线 `8a35b9e` + 2026-12-26 事务中断/恢复与边界修复，合入基线 `origin/main` `d05f718`），在独立本地验收目录中完成共 **20 项**端到端验收场景（14 组前期 CLI 迁移场景 + 1 项 Antigravity 真实宿主接续实测 + 5 项本轮事务中断/恢复与编码边界实测），并补充 6 项对应自动化回归用例，全部通过：
 
 | 场景 | 验收范围 | 执行步骤与实测结果 |
 |---|---|---|
@@ -42,17 +42,24 @@
 | 12. 长 ID 与删除已导入项 | 64 字符尾连字符与全删阻塞 | 68 字符且第 64 位为连字符的 change ID 正常裁剪为 63 字符合法 slug 并导入；随后删除该唯一已导入 change，再执行 `--all` 退出码 `2` 并提示「不在活动目录或归档历史中」。 |
 | 13. 批量导入、过期 revision 与归档复用 | `--changes`、`--active`、AC-08 与移入归档后 `--all` | `--changes alpha beta` 仅导入 2 项、保留 `gamma`；预览 `--active` 后修改 `openspec/specs/auth/spec.md`，提交旧 `revision` 退出码 `2` 且不写盘；重预览提交 `--active` 补齐 `gamma`；将已导入 `alpha` 移入 `archive/2026-02-02-alpha` 后 `--all` 复用 `999-alpha` 并将 Phase 更新为 `done`。 |
 | 14. 自定义项目布局 | `mai-specs/FEATURE_LAYOUT.json` | 配置 `prd: docs/prd.md`、`design: docs/design.md` 后导入 `custom-flow`，产物按自定义路径落盘且不生成 `spec/PRD.md`，`BRIEF.md` 链接正确指向自定义路径。 |
-| 15. 可运行项目宿主接续 | 迁移后按 `BRIEF.md` 接续开发与整仓切换 | 在含基线单测与在途 change `add-discount`（`1.1` 已完成、`1.2`/`1.3` 待做）的 Node.js 演练项目中，先单导入并装配 MAI Skill，由人工在宿主中按 `BRIEF.md` 的有效来源与当前任务接续完成代码实现、单测及 MAI 侧勾选，`npm test` 全通过且 `openspec/` 源目录未改；随后执行 `--all` 无冲突复用并保留进度。 |
+| 15. Antigravity 真实宿主接续（`15-handover-demo`） | 迁移后在 Antigravity 中按 `BRIEF.md` 与已装配 Skill 接续开发、评审并整仓切换 | 在零依赖 Node.js 项目（含基线单测与在途 change `add-discount`，`1.1` 已完成、`1.2`/`1.3` 待做）中先单导入 `999-add-discount` 并装配 `.agents/skills/`（16 个 Skill）；在 **Antigravity** 宿主中按 `BRIEF.md` 有效来源调用 `my-implement-code` 完成 `src/pricing.mjs`（`applyDiscount`）与 `test/pricing.test.mjs`（`npm test` 5/5 通过，覆盖 `AC-01`~`AC-04`）并勾选 `TECH_DESIGN.md` 的 `1.2`/`1.3`，随后调用 `my-review-code` 产出 `mai-specs/999-add-discount/review/code_review.md`（结论「建议合并」，含 SHA-256 指纹与 AC 核对表）并更新 `BRIEF.md` 为 `done`，全程 `openspec/changes/add-discount/` 保持只读未改；最后执行 `--all` 无冲突复用 `999-add-discount` 并保留进度。 |
+| 16. 部分回滚中断续接（P1-1，`16-partial-rollback`） | 多文件发布未提交时中途遇外部改动失败并修正闭环 | 原地篡改首项 `design/TECH_DESIGN.md` 后首次 `recover` 退出码 `2`（提示「内容已变化」），此时 `journal.json` 中后续 6 项已持久化为 `"phase":"rolled-back"`、`state.json` 已撤回、`recovery.json` 已释放；原地还原 `TECH_DESIGN.md` 后重跑 `recover --dry-run` 与提交，退出码 `0`（`applied: true`），跳过已回滚项完成剩余回滚并清理 `pending/` 与 `.feature-init.lock`。 |
+| 17. 提交前崩溃预览（P1-2，`17-before-commit-crash`） | `--all` 写入 `state.json`（`authority: mai`）后、写 `commit.json` 前崩溃 | 崩溃现场下 `--all --dry-run` 与 `--change add-login --dry-run` 均退出码 `2`、`canApply: false`、`authority: "openspec"`，明确提示先执行 `mai migrate recover --dry-run`（未误报 `authority: mai` 或永久阻塞）；执行 `recover` 退出码 `0` 后，重新预览 `--all --dry-run` 恢复 `canApply: true`（`created: 2`）。 |
+| 18. 已提交未清理拒绝无锁清理（P1-3，`18-committed-uncleaned`） | `before-cleanup` 现场不无锁删日志，缺 `owner.json` 仍可恢复 | 预览 `--all --dry-run` 退出码 `2` 并指引 `recover`，`pending/` 与 `owner.json` 保持原样；删除 `owner.json` 后执行 `recover --dry-run` 与提交，退出码 `0`，仅清理 `pending/` 与锁目录，保留已提交的 `mai-specs/999-add-login/`。 |
+| 19. 损坏日志与缺失锁目录（P2-1，`19-corrupt-journal-and-missing-lock`） | `journal.json` 截断与 `.feature-init.lock` 缺失均退出码 `2` | 写入 `{truncated` 后 `recover --dry-run` 退出码 `2` 并报「恢复日志不可读」（未穿透为 `SyntaxError` / 退出码 `1`）；还原日志并删除 `.feature-init.lock` 后提交 `recover`，退出码 `2` 并报「工作区锁目录缺失」。 |
+| 20. 空格链接、CRLF `BRIEF.md` 与目录软链（P2-2，`20-encoding-crlf` & `20-dir-symlink`） | 链接 `encodeURI`、CRLF 更新不重复节、目录软链中文阻塞 | 导入含 `my notes.md` 的变更后 `PRD.md` 链接编码为 `[Notes](../context/my%20notes.md)`；将 `BRIEF.md` 转为 CRLF 后刷新 `tasks.md` 并归档切换 `--all`，`grep -c '## 当前任务'` 两次均为 `1` 且 `Phase` 更新为 `done`；`openspec/changes` 为目录软链时 `--all --dry-run` 退出码 `2`，中文报错「不支持软链接路径：openspec/changes」。 |
 
 ### 自动化与分发检查
 
 | 检查命令 | 结果 |
 |---|---|
-| `npm run verify` | 通过，退出码 `0`（16 个 Skill、`lint` 96 文件、`validate`、`npm test` 368/368 通过）。 |
-| `npm run release:check` | 通过，退出码 `0`（368 项测试 + 14 项打包与隔离安装分发检查通过，产物 `dist/easyuseai-my-ai-infra-0.0.17-beta.1.tgz`）。 |
-| `validate-feature.mjs` | 对 `mai-specs/984-openspec-migration` 返回 `valid: true`，0 issues / 0 warnings。 |
+| `npm run verify` | 2026-12-26 通过，退出码 `0`（16 个 Skill、`lint` 96 文件、`validate`、`npm test` 383/383 通过，已覆盖 2026-12-26 PR 全面复审 P0-1、P1-9~P1-15 与 P2-8~P2-10 修复及新增 9 项回归用例）。 |
+| `npm run release:check` | 2026-12-26 通过，退出码 `0`（383/383 测试 + 14 项打包与隔离安装分发检查，产物 `dist/easyuseai-my-ai-infra-0.0.17-beta.1.tgz`）。 |
+| `validate-feature.mjs` | 2026-12-26 对 `mai-specs/984-openspec-migration` 返回 `valid: true`，0 issues / 0 warnings。 |
 
 ## 偏差与未验证
+
+- **宿主验证范围**：已在 **Antigravity** 宿主完成迁移后接续（`my-implement-code`、`my-review-code`）全链路实测（见场景 15）；Codex 等其余 Coding 宿主的独立实测尚未另行执行，可按需补验。
 
 - `revision` 含解析后的项目根、`openspec/changes` 的直接成员、现行规格摘要、发现项和动作前后摘要；嵌套空目录与布局 `initialFiles` 无单独字段。
 - 不使用工作区锁的编辑器，在最后一次复核和替换已有文件之间的并发窗口不检测、不承诺保留外部写入。

@@ -6,6 +6,29 @@ import { acquireWorkspaceLock, lockPath } from './migrations/workspace.mjs';
 
 export const conflict = message => Object.assign(Error(message), { exitCode: 2 });
 const pendingRelative = 'mai-specs/.mai-migration/pending';
+const lockRelative = 'mai-specs/.feature-init.lock';
+
+async function safePath(root, relative) {
+  try { return await safe(root, relative); }
+  catch (error) {
+    if (/^Symlink (?:path|root):/.test(error.message)) {
+      const target = error.message.replace(/^Symlink (?:path|root):\s*/, '');
+      const rel = path.relative(path.resolve(root), target).split(path.sep).join('/') || relative;
+      throw conflict(`不支持软链接路径：${rel}（${error.message}）。请核对并替换为项目内普通目录或文件。`);
+    }
+    throw error;
+  }
+}
+async function writeJournal(directory, journal) {
+  const file = path.join(directory, 'journal.json');
+  const temp = path.join(directory, `journal.json.${randomUUID()}.tmp`);
+  try {
+    await fs.writeFile(temp, JSON.stringify(journal), { mode: 0o600, flag: 'wx' });
+    await fs.rename(temp, file);
+  } finally {
+    await fs.rm(temp, { force: true });
+  }
+}
 
 export function digest(bytes) {
   return createHash('sha256').update(bytes).digest('hex');
@@ -26,33 +49,43 @@ function alive(pid) {
   try { process.kill(pid, 0); return true; } catch (error) { return error.code === 'EPERM'; }
 }
 async function readOwner(root) {
-  const file = await safe(root, 'mai-specs/.feature-init.lock/owner.json');
-  try { return JSON.parse(await fs.readFile(file, 'utf8')); } catch (error) { if (error.code === 'ENOENT') return null; throw error; }
+  const file = await safePath(root, `${lockRelative}/owner.json`);
+  try { return JSON.parse(await fs.readFile(file, 'utf8')); }
+  catch (error) {
+    if (error.code === 'ENOENT') return null;
+    if (error instanceof SyntaxError) throw conflict(`工作区锁拥有者记录不可读：${file}。请人工核对，不要盲目删除公共锁。`);
+    throw error;
+  }
 }
 async function pendingInfo(root) {
-  const directory = await safe(root, pendingRelative);
+  const directory = await safePath(root, pendingRelative);
   const info = await stat(directory);
   if (!info) return null;
   if (!info.isDirectory() || info.isSymbolicLink()) throw conflict(`恢复材料不是普通目录：${pendingRelative}`);
-  const journalFile = await safe(root, `${pendingRelative}/journal.json`);
+  const journalFile = await safePath(root, `${pendingRelative}/journal.json`);
   let journal = null;
-  try { journal = JSON.parse(await fs.readFile(journalFile, 'utf8')); } catch (error) { if (error.code !== 'ENOENT') throw error; }
-  const committed = Boolean(await stat(await safe(root, `${pendingRelative}/commit.json`)));
+  try {
+    const parsed = JSON.parse(await fs.readFile(journalFile, 'utf8'));
+    if (parsed && typeof parsed === 'object' && Array.isArray(parsed.actions)) journal = parsed;
+  } catch (error) {
+    if (error.code !== 'ENOENT' && !(error instanceof SyntaxError)) throw error;
+  }
+  const committed = Boolean(await stat(await safePath(root, `${pendingRelative}/commit.json`)));
   return { directory, journal, committed };
+}
+export async function inspectPending(root) {
+  return pendingInfo(root);
 }
 
 async function assertWritableWorkspace(root) {
   const pending = await pendingInfo(root);
   const owner = await readOwner(root);
-  const lock = await stat(lockPath(root));
-  if (pending?.committed && owner && !alive(owner.pid)) {
-    await fs.rm(pending.directory, { recursive: true, force: true });
-    await fs.rm(path.join(lockPath(root), 'owner.json'), { force: true });
-    await fs.rmdir(lockPath(root)).catch(error => { if (error.code !== 'ENOENT') throw error; });
-    return;
-  }
+  const lock = await stat(await safePath(root, lockRelative));
   if (pending && !pending.committed) throw conflict('存在未完成的迁移。请先执行 mai migrate recover --dry-run，确认后用本次 revision 恢复。');
-  if (pending?.committed) throw conflict('已提交的迁移尚未清理，且原操作仍在进行。请待其结束后重试。');
+  if (pending?.committed) {
+    if (owner && alive(owner.pid)) throw conflict(`已提交的迁移尚未清理，且原操作进程 ${owner.pid} 仍在运行。请待其结束后重试。`);
+    throw conflict('存在已提交但尚未清理的迁移日志。请先执行 mai migrate recover --dry-run，确认后用本次 revision 清理。');
+  }
   if (lock) {
     if (!owner) throw conflict(`工作区锁没有拥有者记录：${lockPath(root)}。请按原初始化流程核对后处理，不要推断其中有迁移日志。`);
     if (alive(owner.pid)) throw conflict(`另一项工作区写入正在运行（进程 ${owner.pid}）。请待其结束后重试。`);
@@ -92,12 +125,20 @@ export async function submitTransaction(root, plan, expectedRevision, options = 
   await assertWritableWorkspace(root);
   const held = await acquireWorkspaceLock(root);
   const directory = path.join(root, pendingRelative);
+  let createdPending = false;
   let prepared = false;
   try {
     const again = await options.replan();
     if (!again.canApply || again.revision !== expectedRevision) throw conflict('项目内容自预览后已变化，未执行迁移。请重新预览。');
     if (!again.actions.length) return { ...publicPlan(again), applied: false, unchanged: true };
-    await fs.mkdir(directory, { recursive: true, mode: 0o700 });
+    await fs.mkdir(path.dirname(directory), { recursive: true, mode: 0o700 });
+    try {
+      await fs.mkdir(directory, { mode: 0o700 });
+    } catch (error) {
+      if (error.code === 'EEXIST') throw conflict('存在未完成的迁移。请先执行 mai migrate recover --dry-run，确认后用本次 revision 恢复。');
+      throw error;
+    }
+    createdPending = true;
     const journal = { token: held.token, revision: again.revision, actions: [], created: [] };
     for (let index = 0; index < again.actions.length; index++) {
       const action = again.actions[index];
@@ -108,7 +149,7 @@ export async function submitTransaction(root, plan, expectedRevision, options = 
       if (action.beforeBytes) await fs.writeFile(path.join(directory, `${index}.before`), action.beforeBytes, { mode: 0o600, flag: 'wx' });
       journal.actions.push(entry);
     }
-    await fs.writeFile(path.join(directory, 'journal.json'), JSON.stringify(journal), { mode: 0o600, flag: 'wx' });
+    await writeJournal(directory, journal);
     prepared = true;
     const rank = { content: 0, index: 1, state: 2 };
     journal.actions.sort((left, right) => rank[left.role] - rank[right.role] || left.index - right.index);
@@ -126,46 +167,56 @@ export async function submitTransaction(root, plan, expectedRevision, options = 
     prepared = false;
     return { ...publicPlan(again), applied: true };
   } catch (error) {
-    if (await stat(path.join(directory, 'commit.json'))) return { ...publicPlan(plan), applied: true, cleanupPending: true };
+    if (createdPending && await stat(path.join(directory, 'commit.json'))) return { ...publicPlan(plan), applied: true, cleanupPending: true };
     if (prepared) await rollback(root, directory);
-    else await fs.rm(directory, { recursive: true, force: true });
+    else if (createdPending) await fs.rm(directory, { recursive: true, force: true });
     throw error;
   } finally {
-    if (!(await stat(directory))) await held.release();
+    if (!createdPending || !(await stat(directory))) await held.release();
   }
 }
 
 async function publish(root, directory, journal, entry, options) {
   entry.phase = 'started';
-  await fs.writeFile(path.join(directory, 'journal.json'), JSON.stringify(journal));
+  await writeJournal(directory, journal);
   if (options.afterStart) await options.afterStart(entry);
-  const created = [];
-  await ensureParents(root, entry.path, created);
-  journal.created.push(...created);
+  const createdBefore = journal.created.length;
+  try {
+    await ensureParents(root, entry.path, journal.created);
+  } catch (error) {
+    entry.phase = 'failed';
+    await writeJournal(directory, journal);
+    throw error;
+  }
+  if (journal.created.length > createdBefore) await writeJournal(directory, journal);
   const actual = await fileState(root, entry.path);
   if (!sameState(actual && { sha256: actual.sha256, mode: actual.mode }, entry.before)) {
     entry.phase = 'failed';
-    await fs.writeFile(path.join(directory, 'journal.json'), JSON.stringify(journal));
+    await writeJournal(directory, journal);
     throw conflict(`写入前内容已变化：${entry.path}`);
   }
   if (!entry.after) {
     await fs.unlink(await safe(root, entry.path));
     entry.phase = 'published';
     entry.deleted = true;
-    await fs.writeFile(path.join(directory, 'journal.json'), JSON.stringify(journal));
+    await writeJournal(directory, journal);
     return;
   }
   const staging = path.join(directory, `${entry.index}.staging`);
   const handle = await fs.open(staging, 'wx', entry.after.mode);
-  const bytes = await fs.readFile(path.join(directory, `${entry.index}.after`));
-  await handle.writeFile(bytes);
-  await handle.sync();
-  const staged = await handle.stat();
-  await handle.close();
+  let staged;
+  try {
+    const bytes = await fs.readFile(path.join(directory, `${entry.index}.after`));
+    await handle.writeFile(bytes);
+    await handle.sync();
+    staged = await handle.stat();
+  } finally {
+    await handle.close();
+  }
   await fs.link(staging, path.join(directory, `${entry.index}.keep`));
   entry.ino = staged.ino;
   entry.dev = staged.dev;
-  await fs.writeFile(path.join(directory, 'journal.json'), JSON.stringify(journal));
+  await writeJournal(directory, journal);
   if (options.beforeLink) await options.beforeLink(entry);
   const target = await safe(root, entry.path);
   try {
@@ -178,18 +229,18 @@ async function publish(root, directory, journal, entry, options) {
   } catch (error) {
     entry.phase = 'failed';
     entry.error = error.code || error.message;
-    await fs.writeFile(path.join(directory, 'journal.json'), JSON.stringify(journal));
+    await writeJournal(directory, journal);
     if (error.code === 'EEXIST') throw conflict(`目标已存在且不属于本次操作：${entry.path}`);
     throw error;
   }
   const published = await fs.lstat(target);
   if (published.ino !== entry.ino || published.dev !== entry.dev) {
     entry.phase = 'unknown';
-    await fs.writeFile(path.join(directory, 'journal.json'), JSON.stringify(journal));
+    await writeJournal(directory, journal);
     throw conflict(`无法证明 ${entry.path} 属于本次发布。现场已保留。`);
   }
   entry.phase = 'published';
-  await fs.writeFile(path.join(directory, 'journal.json'), JSON.stringify(journal));
+  await writeJournal(directory, journal);
 }
 
 async function verify(root, plan) {
@@ -206,7 +257,7 @@ async function verify(root, plan) {
 async function rollback(root, directory) {
   const journal = JSON.parse(await fs.readFile(path.join(directory, 'journal.json'), 'utf8'));
   for (const entry of [...journal.actions].reverse()) {
-    if (entry.phase === 'prepared' || entry.phase === 'failed') continue;
+    if (entry.phase === 'prepared' || entry.phase === 'failed' || entry.phase === 'rolled-back') continue;
     const target = await safe(root, entry.path);
     const info = await stat(target);
     if (entry.phase === 'started') {
@@ -215,7 +266,11 @@ async function rollback(root, directory) {
       if (info && keepInfo && info.ino === keepInfo.ino && info.dev === keepInfo.dev) entry.phase = 'published';
       else {
         const actual = info ? await fileState(root, entry.path) : null;
-        if (sameState(actual && { sha256: actual.sha256, mode: actual.mode }, entry.before)) continue;
+        if (sameState(actual && { sha256: actual.sha256, mode: actual.mode }, entry.before)) {
+          entry.phase = 'rolled-back';
+          await writeJournal(directory, journal);
+          continue;
+        }
         throw conflict(`无法证明 ${entry.path} 的发布状态。请根据 ${directory} 人工恢复。`);
       }
     }
@@ -226,6 +281,8 @@ async function rollback(root, directory) {
       await fs.copyFile(path.join(directory, `${entry.index}.before`), restore);
       await fs.chmod(restore, entry.before.mode);
       await fs.rename(restore, target);
+      entry.phase = 'rolled-back';
+      await writeJournal(directory, journal);
       continue;
     }
     if (!info || info.ino !== entry.ino || info.dev !== entry.dev) throw conflict(`${entry.path} 已与本次发布身份不一致，未回滚。备份位于 ${directory}。`);
@@ -238,6 +295,8 @@ async function rollback(root, directory) {
       await fs.chmod(restore, entry.before.mode);
       await fs.rename(restore, target);
     }
+    entry.phase = 'rolled-back';
+    await writeJournal(directory, journal);
   }
   for (const relative of [...journal.created].reverse()) {
     try { await fs.rmdir(await safe(root, relative)); } catch { /* keep non-empty parents */ }
@@ -257,7 +316,7 @@ export function publicPlan(plan) {
 }
 
 async function readRecovery(root) {
-  const file = path.join(lockPath(root), 'recovery.json');
+  const file = await safePath(root, `${lockRelative}/recovery.json`);
   let info;
   try { info = await fs.lstat(file); } catch (error) { if (error.code === 'ENOENT') return null; throw error; }
   if (info.isSymbolicLink() || !info.isFile()) throw conflict(`恢复互斥记录不是普通文件：${file}`);
@@ -273,8 +332,11 @@ function assertRecoveryIdle(record, resumeToken) {
   if (running && !(record.pid === process.pid && resumeToken && record.token === resumeToken)) throw conflict(`恢复正在进行（进程 ${record.pid}）。请待其结束后重试。`);
 }
 async function claimRecovery(root) {
-  const lock = lockPath(root);
-  const file = path.join(lock, 'recovery.json');
+  const lock = await safePath(root, lockRelative);
+  const lockInfo = await stat(lock);
+  if (!lockInfo) throw conflict(`工作区锁目录缺失，但仍存在待恢复的迁移现场：${pendingRelative}。请人工核对后再处理。`);
+  if (!lockInfo.isDirectory() || lockInfo.isSymbolicLink()) throw conflict(`工作区锁不是普通目录：${lockRelative}。请人工核对后再处理。`);
+  const file = await safePath(root, `${lockRelative}/recovery.json`);
   const token = randomUUID();
   const body = JSON.stringify({ token, pid: process.pid }) + '\n';
   for (let attempt = 0; attempt < 5; attempt += 1) {
@@ -305,9 +367,9 @@ async function readRecoveryFile(file) {
   try { return JSON.parse(await fs.readFile(file, 'utf8')); } catch (error) { if (error.code === 'ENOENT') return null; throw error; }
 }
 async function releaseRecovery(root, token) {
-  const lock = lockPath(root);
+  const lock = await safePath(root, lockRelative);
   const current = await readRecovery(root);
-  if (current?.token === token && current.pid === process.pid) await fs.rm(path.join(lock, 'recovery.json'), { force: true });
+  if (current?.token === token && current.pid === process.pid) await fs.rm(await safePath(root, `${lockRelative}/recovery.json`), { force: true });
   const names = await fs.readdir(lock).catch(error => error.code === 'ENOENT' ? [] : Promise.reject(error));
   for (const name of names) {
     if (name.startsWith('recovery.json.stale-')) await fs.rm(path.join(lock, name), { force: true });
@@ -352,23 +414,21 @@ export async function submitRecovery(root, expectedRevision, hooks = {}) {
   if (owner && alive(owner.pid)) throw conflict(`原操作进程 ${owner.pid} 仍在运行，不能恢复。`);
   const token = await claimRecovery(root);
   if (hooks.afterClaim) await hooks.afterClaim();
-  let started = false;
   try {
     const again = await planRecovery(root, undefined, { resumeToken: token });
     if (!again.canApply || again.revision !== expectedRevision) throw conflict('项目内容自预览后已变化，未执行迁移。请重新预览。');
     const pending = await pendingInfo(root);
     const ownerNow = await readOwner(root);
     if (ownerNow && alive(ownerNow.pid)) throw conflict(`原操作进程 ${ownerNow.pid} 仍在运行，不能恢复。`);
-    started = true;
     if (pending.committed) await fs.rm(pending.directory, { recursive: true, force: true });
     else await rollback(root, pending.directory);
     await releaseRecovery(root, token);
-    const lock = lockPath(root);
+    const lock = await safePath(root, lockRelative);
     await fs.rm(path.join(lock, 'owner.json'), { force: true });
     await fs.rmdir(lock).catch(error => { if (!['ENOENT', 'ENOTEMPTY'].includes(error.code)) throw error; });
     return { ...again, applied: true, submit: null, messages: ['已完成恢复：现场已恢复到可继续预览的状态。'] };
   } catch (error) {
-    if (!started) await releaseRecovery(root, token);
+    await releaseRecovery(root, token).catch(() => {});
     throw error;
   }
 }

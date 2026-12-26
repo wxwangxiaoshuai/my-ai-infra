@@ -28,3 +28,16 @@ test('source scan is read-only, scoped, includes binary material and rejects lin
   await fs.symlink(root, path.join(root, 'openspec/changes/a/external'));
   await assert.rejects(scanOpenSpec(root, { change: 'a' }), /软链接/);
 });
+
+test('directory symlink in openspec/changes is wrapped as exit code 2 Chinese conflict', { skip: process.platform === 'win32' }, async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'mai-openspec-symlink-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  await fs.mkdir(path.join(root, 'openspec'), { recursive: true });
+  await fs.mkdir(path.join(root, 'real-changes'), { recursive: true });
+  await fs.symlink(path.join(root, 'real-changes'), path.join(root, 'openspec/changes'));
+  await assert.rejects(scanOpenSpec(root, { all: true }), error => {
+    assert.equal(error.exitCode, 2);
+    assert.match(error.message, /不支持软链接路径：openspec\/changes/);
+    return true;
+  });
+});
